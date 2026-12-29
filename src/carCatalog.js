@@ -423,16 +423,24 @@ function attachSharedEffects(wrapper, meta, isPlayer) {
   chassisAo.position.y = 0.03;
   wrapper.add(chassisAo);
 
-  // Volumetric headlight cones (subtle on AI to save fillrate)
+  // Volumetric headlight cones + REAL long-range high-beam SpotLight (player only)
   const beams = [];
+  let headSpot = null;
   if (isPlayer) {
     for (const sx of [-0.72, 0.72]) {
-      const beam = createVolumetricBeam(22, 2.3, 0xfff1cc, 0.055);
-      beam.position.set(sx, 0.54, 2.48);
-      beam.rotation.x = 0.08;
+      const beam = createVolumetricBeam(62, 6.2, 0xf2f7ff, 0.055);
+      beam.position.set(sx, 0.56, 2.5);
+      beam.rotation.x = 0.055;
       wrapper.add(beam);
       beams.push(beam);
     }
+    headSpot = new THREE.SpotLight(0xfff4d6, 0, 195, 0.54, 0.62, 1.0);
+    headSpot.position.set(0, 1.15, 2.55);
+    const spotTarget = new THREE.Object3D();
+    spotTarget.position.set(0, 0.0, 58);
+    wrapper.add(spotTarget);
+    headSpot.target = spotTarget;
+    wrapper.add(headSpot);
   }
 
   // Dual NOS / Turbo exhaust flame cones
@@ -452,7 +460,7 @@ function attachSharedEffects(wrapper, meta, isPlayer) {
     wrapper.add(nosLight);
   }
 
-  return { beams, nosFlames, nosLight };
+  return { beams, headSpot, nosFlames, nosLight };
 }
 
 export function loadGlbCar(carId, { isPlayer = true } = {}) {
@@ -489,7 +497,7 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
       const { frontPivots, spinGroups, tireRadius } = buildCleanWheelRig(modelRoot);
       wrapper.add(modelRoot);
 
-      const { beams, nosFlames, nosLight } = attachSharedEffects(wrapper, meta, isPlayer);
+      const { beams, headSpot, nosFlames, nosLight } = attachSharedEffects(wrapper, meta, isPlayer);
 
       return {
         meta,
@@ -499,6 +507,7 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
         wheelMeshes: spinGroups,
         brakeMats,
         beams,
+        headSpot,
         nosFlames,
         nosLight,
         isGlb: true,

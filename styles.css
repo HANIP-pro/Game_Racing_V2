@@ -338,6 +338,66 @@ body {
   box-shadow: 0 0 28px rgba(0, 224, 255, 0.32);
 }
 
+/* Analog/Digital Speedometer Gauge */
+.gauge-box {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.speed-gauge {
+  width: 210px;
+  height: 122px;
+  display: block;
+  overflow: visible;
+}
+
+.g-tick {
+  fill: rgba(203, 213, 225, 0.72);
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#gauge-arc {
+  transition: stroke-dashoffset 0.05s linear;
+  filter: drop-shadow(0 0 6px rgba(59, 130, 246, 0.45));
+}
+
+.telemetry-wrap.nos-firing #gauge-arc {
+  stroke: #00e0ff;
+  filter: drop-shadow(0 0 10px rgba(0, 224, 255, 0.85));
+}
+
+.gauge-readout {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  pointer-events: none;
+}
+
+.gauge-readout #hud-speed {
+  font-size: 32px;
+  line-height: 0.95;
+}
+
+.gauge-readout .speed-unit {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.gauge-readout .gear-cluster {
+  margin-top: 2px;
+}
+
 .tel-main {
   display: flex;
   align-items: baseline;
@@ -1331,13 +1391,26 @@ kbd {
     top: 108px;
     right: 8px;
     left: auto;
-    min-width: 158px;
-    padding: 6px 9px;
+    min-width: 152px;
+    padding: 5px 8px;
     gap: 3px;
   }
 
+  .speed-gauge {
+    width: 136px;
+    height: 82px;
+  }
+
+  .gauge-readout {
+    bottom: 6px;
+  }
+
+  .gauge-readout #hud-speed {
+    font-size: 19px;
+  }
+
   #hud-speed {
-    font-size: 26px;
+    font-size: 19px;
   }
 
   #hud-hint {

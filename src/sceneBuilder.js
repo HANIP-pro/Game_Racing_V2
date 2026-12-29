@@ -1521,6 +1521,186 @@ export function buildCircuitWorld(scene, renderer, track) {
     boats.push(boat);
   }
 
+  // 18c. Weather Surface Hazards: Rain Puddles & Snow Drifts (scaled by graphics setting!)
+  function createPuddleTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 256, 256);
+    const drawBlob = (x, y, rx, ry, rot) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      const grad = ctx.createRadialGradient(0, 0, rx * 0.12, 0, 0, rx);
+      grad.addColorStop(0, 'rgba(205, 228, 255, 0.88)');
+      grad.addColorStop(0.65, 'rgba(130, 170, 215, 0.70)');
+      grad.addColorStop(1, 'rgba(100, 140, 190, 0)');
+      ctx.scale(1, ry / rx);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawBlob(128, 128, 92, 68, 0.35);
+    drawBlob(86, 114, 52, 38, -0.4);
+    drawBlob(174, 142, 48, 36, 0.8);
+    drawBlob(120, 168, 42, 28, 0.1);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function createSnowDriftTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 256, 256);
+    const drawMound = (x, y, rx, ry, a) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(1, ry / rx);
+      const grad = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+      grad.addColorStop(0, `rgba(248, 252, 255, ${a})`);
+      grad.addColorStop(0.6, `rgba(222, 236, 250, ${a * 0.82})`);
+      grad.addColorStop(1, 'rgba(205, 224, 244, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawMound(128, 128, 98, 62, 0.94);
+    drawMound(82, 134, 56, 40, 0.86);
+    drawMound(178, 120, 58, 42, 0.88);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  const MAX_HAZARDS = 260;
+  const hazardMeta = [];
+  const puddleGeo = new THREE.PlaneGeometry(1, 1);
+  puddleGeo.rotateX(-Math.PI / 2);
+  const puddleMatHigh = new THREE.MeshPhysicalMaterial({
+    map: createPuddleTexture(),
+    color: 0x6ea8dc,
+    metalness: 0.92,
+    roughness: 0.05,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
+  const puddleMatLow = new THREE.MeshBasicMaterial({
+    map: createPuddleTexture(),
+    color: 0x5c8ab8,
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
+
+  // Slightly raised sculpted snow drift geometry so it reads like real accumulated snow!
+  const snowDriftGeo = new THREE.PlaneGeometry(1, 1, 6, 4);
+  snowDriftGeo.rotateX(-Math.PI / 2);
+  {
+    const sp = snowDriftGeo.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      const x = sp.getX(i);
+      const z = sp.getZ(i);
+      const r = Math.min(1, Math.hypot(x * 2, z * 2));
+      const bump = Math.max(0, Math.cos(r * Math.PI * 0.5)) * 0.14;
+      sp.setY(i, bump);
+    }
+    snowDriftGeo.computeVertexNormals();
+  }
+  const snowDriftTex = createSnowDriftTexture();
+  const snowDriftMatHigh = new THREE.MeshStandardMaterial({
+    map: snowDriftTex,
+    color: 0xf1f7ff,
+    roughness: 0.88,
+    metalness: 0.02,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
+  const snowDriftMatLow = new THREE.MeshBasicMaterial({
+    map: snowDriftTex,
+    color: 0xe6f0fb,
+    transparent: true,
+    opacity: 0.82,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
+
+  const puddleInst = new THREE.InstancedMesh(puddleGeo, puddleMatHigh, MAX_HAZARDS);
+  const snowDriftInst = new THREE.InstancedMesh(snowDriftGeo, snowDriftMatHigh, MAX_HAZARDS);
+  puddleInst.frustumCulled = false; // Prevent culling 30km track-wide instances!
+  snowDriftInst.frustumCulled = false;
+  puddleInst.visible = false;
+  snowDriftInst.visible = false;
+
+  const hStep = Math.max(2, Math.floor(track.count / MAX_HAZARDS));
+  let hPlaced = 0;
+  for (let i = 1; i < track.count && hPlaced < MAX_HAZARDS; i += hStep) {
+    const s = track.samples[i];
+    const side = (hPlaced % 3 === 0) ? 0 : (hPlaced % 2 === 0 ? 1 : -1);
+    const lat = side === 0
+      ? (rand() - 0.5) * 6.0
+      : side * (ROAD_WIDTH * 0.24 + rand() * (ROAD_WIDTH * 0.20));
+    const px = s.x + s.rx * lat;
+    const pz = s.z + s.rz * lat;
+    const py = s.y + lat * Math.tan(s.banking) + 0.12;
+    const w = 5.4 + rand() * 6.8;
+    const l = 9.0 + rand() * 14.0;
+    const yaw = Math.atan2(s.tx, s.tz) + (rand() - 0.5) * 0.35;
+
+    dummy.position.set(px, py, pz);
+    dummy.rotation.set(-Math.asin(Math.max(-0.3, Math.min(0.3, s.ty))), yaw, s.banking * 0.8);
+    dummy.scale.set(w, 1, l);
+    dummy.updateMatrix();
+    puddleInst.setMatrixAt(hPlaced, dummy.matrix);
+
+    // Snow drifts slightly thicker & clearly visible against dark asphalt
+    dummy.scale.set(w * 1.25, 1.4 + rand() * 0.9, l * 1.18);
+    dummy.position.y = py + 0.04;
+    dummy.updateMatrix();
+    snowDriftInst.setMatrixAt(hPlaced, dummy.matrix);
+
+    hazardMeta.push({ x: px, z: pz, r: Math.max(w, l) * 0.44 });
+    hPlaced++;
+  }
+  puddleInst.count = hPlaced;
+  snowDriftInst.count = hPlaced;
+  puddleInst.instanceMatrix.needsUpdate = true;
+  snowDriftInst.instanceMatrix.needsUpdate = true;
+  world.add(puddleInst, snowDriftInst);
+
+  let activeWeatherName = 'clear';
+  let activeGfxLevel = 'med';
+
+  function updateHazardVisuals() {
+    const isLow = activeGfxLevel === 'low';
+    const isMed = activeGfxLevel === 'med';
+    const count = isLow ? Math.floor(hPlaced * 0.32) : isMed ? Math.floor(hPlaced * 0.68) : hPlaced;
+
+    puddleInst.visible = activeWeatherName === 'rain';
+    puddleInst.count = count;
+    puddleInst.material = isLow ? puddleMatLow : puddleMatHigh;
+
+    snowDriftInst.visible = activeWeatherName === 'snow';
+    snowDriftInst.count = count;
+    snowDriftInst.material = isLow ? snowDriftMatLow : snowDriftMatHigh;
+  }
+
   // 19. Bold Colored Sector Ribbon Overlay visible in Orbit Overview
   const haloGroup = new THREE.Group();
   const haloRibbon = new THREE.Mesh(
@@ -1543,7 +1723,24 @@ export function buildCircuitWorld(scene, renderer, track) {
     palmCount: palmsPlaced,
     rockCount: rocksPlaced,
     grandstandCount: standZones.length,
+    setGraphics(level = 'med') {
+      activeGfxLevel = level;
+      updateHazardVisuals();
+    },
+    isOnRoadHazard(x, z) {
+      if (activeWeatherName !== 'rain' && activeWeatherName !== 'snow') return false;
+      const limit = Math.min(puddleInst.count, hazardMeta.length);
+      for (let i = 0; i < limit; i++) {
+        const h = hazardMeta[i];
+        const dx = x - h.x;
+        const dz = z - h.z;
+        if (dx * dx + dz * dz < h.r * h.r) return true;
+      }
+      return false;
+    },
     setEnvironment(timeOfDay = 'sunset', weather = 'clear', fogObj = null) {
+      activeWeatherName = weather;
+      updateHazardVisuals();
       const tp = TIME_PRESETS[timeOfDay] || TIME_PRESETS.sunset;
       activeSunDir.copy(tp.sunDir);
       skyUniforms.uSunDir.value.copy(tp.sunDir);

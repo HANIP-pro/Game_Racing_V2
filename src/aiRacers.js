@@ -9,9 +9,9 @@
 import { ROAD_WIDTH, BARRIER_OFFSET } from './trackData.js';
 
 export const DIFFICULTY_CFG = {
-  easy:    { label: 'Santai',  basePace: 0.72, rubberLow: 0.06, rubberHigh: -0.10, nosChance: 0.35 },
-  pro:     { label: 'Pro',     basePace: 0.87, rubberLow: 0.08, rubberHigh: -0.08, nosChance: 0.65 },
-  extreme: { label: 'Ekstrem', basePace: 1.00, rubberLow: 0.11, rubberHigh: -0.04, nosChance: 0.90 },
+  easy:    { label: 'Santai',  basePace: 0.78, cornerMul: 0.96, maxKmh: 315, nosMaxKmh: 375, accel: 15.0, rubberLow: 0.10, rubberHigh: -0.06, nosChance: 0.35, nosRegen: 6.5 },
+  pro:     { label: 'Pro',     basePace: 1.02, cornerMul: 1.18, maxKmh: 375, nosMaxKmh: 448, accel: 22.0, rubberLow: 0.18, rubberHigh: -0.02, nosChance: 0.72, nosRegen: 10.5 },
+  extreme: { label: 'Ekstrem', basePace: 1.38, cornerMul: 1.52, maxKmh: 432, nosMaxKmh: 495, accel: 38.0, rubberLow: 0.30, rubberHigh: 0.0,   nosChance: 0.96, nosRegen: 16.5 },
 };
 
 const LANE_PRESETS = [-5.4, -1.8, 1.8, 5.4];
@@ -110,23 +110,39 @@ export function createAiController(track) {
         continue;
       }
 
+      // Smart overtaking lane detection (prevents AI from stalling behind slower cars!)
+      let blockedAhead = false;
+      for (let j = 0; j < racers.length; j++) {
+        if (i === j) continue;
+        const other = racers[j];
+        const dx = other.x - r.x;
+        const dz = other.z - r.z;
+        const fwdD = dx * Math.sin(r.yaw) + dz * Math.cos(r.yaw);
+        const latD = Math.abs(dx * Math.cos(r.yaw) - dz * Math.sin(r.yaw));
+        if (fwdD > 2.5 && fwdD < 26 && latD < 3.6) {
+          blockedAhead = true;
+          r.laneTarget = Math.max(-halfRoad, Math.min(halfRoad, r.laneCurrent >= 0 ? -halfRoad * 0.75 : halfRoad * 0.75));
+          r.laneTimer = 1.4;
+          break;
+        }
+      }
+
       // Dynamic lane weaving for lively pack racing
       r.laneTimer -= dt;
-      if (r.laneTimer <= 0) {
-        r.laneTimer = 2.6 + Math.random() * 3.8;
+      if (r.laneTimer <= 0 && !blockedAhead) {
+        r.laneTimer = 2.4 + Math.random() * 3.2;
         const idxAhead = (r.sampleIdx + 10) % M;
         const curv = track.samples[idxAhead].curvSigned;
-        // Lean toward apex on corners, spread out on straights
         if (Math.abs(curv) > 0.0022) {
           r.laneTarget = Math.max(-halfRoad, Math.min(halfRoad, curv > 0 ? -4.8 : 4.8));
         } else {
           r.laneTarget = (Math.random() - 0.5) * (halfRoad * 1.65);
         }
       }
-      r.laneCurrent += (r.laneTarget - r.laneCurrent) * Math.min(1, dt * 1.4);
+      r.laneCurrent += (r.laneTarget - r.laneCurrent) * Math.min(1, dt * (blockedAhead ? 3.2 : 1.7));
 
-      // Look ahead on the spline for smooth pursuit steering
-      const lookSamples = Math.max(4, Math.min(12, Math.round(3 + r.speed * 0.09)));
+      // Look ahead on the spline for smooth high-speed pursuit steering
+      const lookSamples = Math.max(5, Math.min(14, Math.round(4 + r.speed * 0.095)));
       const tgtIdx = (r.sampleIdx + lookSamples) % M;
       const tgt = track.samples[tgtIdx];
       const tx = tgt.x + tgt.rx * r.laneCurrent;
@@ -134,68 +150,75 @@ export function createAiController(track) {
 
       const desiredYaw = Math.atan2(tx - r.x, tz - r.z);
       const yawErr = Math.atan2(Math.sin(desiredYaw - r.yaw), Math.cos(desiredYaw - r.yaw));
-      const maxTurn = Math.max(1.2, Math.min(2.6, 2.2 - (r.speed / 120) * 0.85));
-      const steerCmd = Math.max(-1, Math.min(1, yawErr * 2.4));
-      r.steer += (steerCmd * 0.5 - r.steer) * Math.min(1, dt * 9);
-      r.yaw += Math.max(-maxTurn * dt, Math.min(maxTurn * dt, yawErr * 4.5 * dt));
+      const maxTurn = Math.max(1.8, Math.min(3.4, 3.0 - (r.speed / 140) * 0.75));
+      const steerCmd = Math.max(-1, Math.min(1, yawErr * 2.8));
+      r.steer += (steerCmd * 0.5 - r.steer) * Math.min(1, dt * 11);
+      r.yaw += Math.max(-maxTurn * dt, Math.min(maxTurn * dt, yawErr * 5.8 * dt));
 
-      // Compute target speed with subtle competitive rubber-banding
+      // Compute aggressive target speed with cornering grip multiplier + anti-stall floor
       const curSample = track.samples[r.sampleIdx];
       const aheadSample = track.samples[(r.sampleIdx + 6) % M];
-      let targetSpeed = Math.min(curSample.speedMs, aheadSample.speedMs * 1.04) * cfg.basePace * r.personality;
+      const baseCorner = Math.max(curSample.speedMs, aheadSample.speedMs * 0.96) * cfg.cornerMul;
+      let targetSpeed = Math.max(26, baseCorner) * cfg.basePace * r.personality;
 
       const gapToPlayer = r.totalProgress - playerTotalProgress; // + means AI ahead
       let rubber = 1.0;
-      if (gapToPlayer < -180) {
-        rubber = 1.0 + cfg.rubberLow * Math.min(1, (-gapToPlayer - 180) / 550);
-      } else if (gapToPlayer > 220) {
+      if (gapToPlayer < -100) {
+        rubber = 1.0 + cfg.rubberLow * Math.min(1, (-gapToPlayer - 100) / 380);
+      } else if (gapToPlayer > 220 && cfg.rubberHigh < 0) {
         rubber = 1.0 + cfg.rubberHigh * Math.min(1, (gapToPlayer - 220) / 600);
       }
       targetSpeed *= rubber;
 
-      // AI NOS burst on open straights when trailing or racing hard
-      const isStraight = Math.abs(aheadSample.curvSigned) < 0.0012 && Math.abs(yawErr) < 0.14;
-      if (!r.finished && isStraight && r.nos > 35 && r.speed > 38 && (gapToPlayer < 80 || Math.random() < cfg.nosChance * 0.02)) {
+      // Aggressive AI NOS burst on straights & high-speed exits
+      const isStraight = Math.abs(aheadSample.curvSigned) < 0.0018 && Math.abs(yawErr) < 0.20;
+      if (!r.finished && isStraight && r.nos > 22 && r.speed > 26 && (gapToPlayer < 160 || Math.random() < cfg.nosChance * 0.04)) {
         r.nosActive = true;
       }
       if (r.nosActive) {
-        r.nos = Math.max(0, r.nos - 24 * dt);
+        r.nos = Math.max(0, r.nos - 20 * dt);
         targetSpeed *= 1.24;
         if (r.nos <= 2 || !isStraight) r.nosActive = false;
       } else {
-        r.nos = Math.min(100, r.nos + 5.8 * dt);
+        r.nos = Math.min(100, r.nos + cfg.nosRegen * dt);
       }
 
-      // Slightly cruise slower once finished
       if (r.finished) {
-        targetSpeed = Math.min(targetSpeed, 46);
+        targetSpeed = Math.min(targetSpeed, 52);
         r.nosActive = false;
       }
 
-      const maxSpeedCap = r.nosActive ? 116 : 98;
-      targetSpeed = Math.max(14, Math.min(maxSpeedCap, targetSpeed));
+      const maxSpeedCap = (r.nosActive ? cfg.nosMaxKmh : cfg.maxKmh) / 3.6;
+      targetSpeed = Math.max(24, Math.min(maxSpeedCap, targetSpeed));
 
       const prevSpeed = r.speed;
       if (targetSpeed > r.speed) {
-        const accel = (r.nosActive ? 22.0 : 14.2) * cfg.basePace * r.personality;
+        // Extra anti-stall launch boost whenever AI is moving slowly!
+        const stallBoost = r.speed < 28 ? 1.55 : 1.0;
+        const accel = (r.nosActive ? cfg.accel * 1.4 : cfg.accel) * stallBoost * r.personality;
         r.speed = Math.min(targetSpeed, r.speed + accel * dt);
       } else {
-        r.speed = Math.max(targetSpeed, r.speed - 22.0 * dt);
+        r.speed = Math.max(targetSpeed, r.speed - 20.0 * dt);
       }
-      r.braking = r.speed < prevSpeed - 0.18;
+      r.braking = r.speed < prevSpeed - 0.3;
 
       // Integrate motion
       r.x += Math.sin(r.yaw) * r.speed * dt;
       r.z += Math.cos(r.yaw) * r.speed * dt;
 
-      // Project cleanly onto road corridor
+      // Project cleanly onto road corridor WITH wall-slide tangent recovery (fixes AI wall-sticking!)
       const near = track.findNearest(r.x, r.z, r.sampleIdx);
-      const maxLat = BARRIER_OFFSET - 2.0;
+      const maxLat = BARRIER_OFFSET - 2.2;
       if (near.absDist > maxLat) {
         const sign = near.lateral >= 0 ? 1 : -1;
-        r.x = near.px + near.rx * maxLat * sign;
-        r.z = near.pz + near.rz * maxLat * sign;
-        r.speed *= Math.max(0.82, 1 - 1.2 * dt);
+        r.x = near.px + near.rx * (maxLat - 0.3) * sign;
+        r.z = near.pz + near.rz * (maxLat - 0.3) * sign;
+        // Re-align heading along the road tangent so AI never wedges sideways!
+        const roadYaw = Math.atan2(near.tx, near.tz);
+        const yawDiff = Math.atan2(Math.sin(roadYaw - r.yaw), Math.cos(roadYaw - r.yaw));
+        r.yaw += yawDiff * Math.min(1, dt * 14.0);
+        r.laneTarget = -sign * 2.5;
+        r.speed = Math.max(24, r.speed * Math.max(0.92, 1 - 0.35 * dt));
       }
       r.sampleIdx = near.index;
       r.y = near.py;

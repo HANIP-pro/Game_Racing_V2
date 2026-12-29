@@ -1,17 +1,18 @@
 # WORKSPACE_STATE.md — Apexia Grand Endurance 3D
 
-## Current Status (v9 — Checkpoint Fix, Wrong-Way, Fullscreen, Graphics Presets & Ergonomic Mobile Controls)
+## Current Status (v10 — Puddles/Snow Drifts, Slippery Physics, Progressive Brakes, 3x Extreme AI, Long-Range Night Headlights & Analog Gauge)
 Live play link: **https://hanip-pro.github.io/Game_Racing_V2/**
 Repository: **https://github.com/HANIP-pro/Game_Racing_V2**
 
-Added/fixed in v9:
-- **Checkpoint & Instant/Reverse Finish Bug Fix (`src/aiRacers.js`, `src/main.js`):** Placed AI starting grid strictly ahead of Start/Finish (`trackDist > 0`), added sequential monotonic checkpoints (`25% / 50% / 75%`), treated reversing behind Start as negative progress (`near.trackDist - T`), required minimum race clock before finish triggers, synced Sprint distance label dynamically (`SPRINT_KM`), and fixed finish modal category/time/remaining-distance formatting.
-- **Wrong-Way Indicator (`#wrong-way`):** Detects driving opposite track tangent (`dot < -0.35`) and displays flashing `↺ SALAH ARAH!` alert.
-- **Fullscreen Toggle (`Layar Penuh` / `F`):** Added in Main Menu, HUD top bar, and Pause modal with `fullscreenchange` label sync.
-- **Graphics Quality Presets (`Rendah / Sedang / Tinggi`) & Optimizations:** Saved in `localStorage`, disables shadows/postfx and throttles minimap on `Rendah`, skips redundant `camera.updateProjectionMatrix()` calls when FOV is steady.
-- **Ergonomic Mobile Touch Controls (`375×812`):** Redesign matching Asphalt/Real Racing ergonomics — large `◀` `▶` bottom-left with stacked `G+`/`G-` above, tall `GAS` + `REM` pedals bottom-right with circular glowing `⚡ NOS` hovering above, speedometer moved to top-right leaving center road unobstructed.
+Added in v10:
+- **Rain Puddles & Sculpted Snow Drifts (`src/sceneBuilder.js`):** 260 instanced track-hugging puddles (`MeshPhysicalMaterial` reflective alpha mask in Rain) & sculpted white snow drift mounds (Snow) with `frustumCulled = false`, scaled directly by Graphics preset (`Rendah`: 32% basic mat, `Sedang`: 68%, `Tinggi`: 100%).
+- **Slippery Wet/Snow Grip & Extra Splash (`src/main.js`, `src/particles.js`):** Noticeably lower grip + gentle lateral drift/oversteer momentum in Rain & Snow, amplified when hitting a puddle or snow drift (with extra water/snow spray!).
+- **Less Sensitive Progressive Braking (`src/main.js`):** Smooth ramp (`brakeHold`) with realistic stopping distances (`14.2 m/s²` dry, softer in rain/snow, gentler handbrake).
+- **Smarter AI & 3x Harder Extreme (`src/aiRacers.js`):** Added anti-stall launch boost, wall-slide tangent re-alignment (fixes barrier sticking!), smart lane-change overtaking when blocked ahead, and upgraded `Ekstrem` (`basePace: 1.38`, `cornerMul: 1.52`, `maxKmh: 432` / `nosMaxKmh: 495`, `accel: 38 m/s²`, aggressive NOS bursts, zero slowing down).
+- **Long-Range Night Headlights (`src/carCatalog.js`, `src/main.js`):** Extended volumetric cones (`62 m`) + real high-beam `THREE.SpotLight` (`distance: 195 m`, `intensity: 58` at night).
+- **Analog-Digital SVG Speedometer Gauge (`index.html`, `styles.css`, `src/main.js`):** 240° glowing arc gauge with outer-rim sweeping pointer needle (never blocks digital speed readout!), live `G1–G7`, `AT/MT`, `SHIFT ↑`, and cyan NOS overdrive glow.
 
 ## Verification
 - `ui_audit.py --strict --json`: **`{"passed": true, "issues": []}`**.
-- Playwright QA (`1280×720` menu, reverse-over-start test staying `racing` at `-26 m`, wrong-way alert, low graphics; mobile `375×812` ergonomic manual layout): **`0` errors**.
-- Pushed to `main` (GitHub Pages `legacy` live).
+- Playwright WebGL QA (`1280×720` Night+Rain+Extreme+High, Noon+Snow+Extreme; mobile `375×812` Manual+Snow+Gauge): **`0` errors**.
+- Pushed to `main` (GitHub Pages live).

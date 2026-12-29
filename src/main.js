@@ -69,6 +69,8 @@ const hudStandings = document.getElementById('hud-standings');
 const hudSector = document.getElementById('hud-sector');
 const hudElev = document.getElementById('hud-elev');
 const hudSpeed = document.getElementById('hud-speed');
+const gaugeArc = document.getElementById('gauge-arc');
+const gaugeNeedle = document.getElementById('gauge-needle');
 const hudGear = document.getElementById('hud-gear');
 const hudShiftHint = document.getElementById('hud-shift-hint');
 const hudTransTag = document.getElementById('hud-trans-tag');
@@ -323,6 +325,7 @@ function applyGraphics(preset) {
   document.querySelectorAll('#gfx-pills .pill, #pause-gfx-pills .pill').forEach((p) => {
     p.classList.toggle('active', p.dataset.gfx === g);
   });
+  worldBundle.setGraphics(g);
 }
 
 function toggleFullscreen() {
@@ -365,17 +368,24 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
   particles.setWeather(gameConfig.weather);
   worldBundle.setEnvironment(gameConfig.timeOfDay, gameConfig.weather, driveFog);
 
-  // Boost headlight cones dramatically at night or in dense fog!
+  // Boost volumetric headlight cones + REAL long-range SpotLight at night or in dense fog!
   const beamOpacity =
-    gameConfig.timeOfDay === 'night' ? 0.24 :
-    gameConfig.weather === 'fog' ? 0.16 :
-    gameConfig.weather === 'rain' ? 0.10 : 0.055;
+    gameConfig.timeOfDay === 'night' ? 0.34 :
+    gameConfig.weather === 'fog' ? 0.22 :
+    gameConfig.weather === 'rain' ? 0.12 : 0.04;
+  const spotIntensity =
+    gameConfig.timeOfDay === 'night' ? 58.0 :
+    gameConfig.weather === 'fog' ? 22.0 :
+    gameConfig.weather === 'rain' ? 9.5 : 0.0;
   if (playerCar && playerCar.beams) {
     for (const b of playerCar.beams) {
       if (b.material && b.material.uniforms && b.material.uniforms.uOpacity) {
         b.material.uniforms.uOpacity.value = beamOpacity;
       }
     }
+  }
+  if (playerCar && playerCar.headSpot) {
+    playerCar.headSpot.intensity = spotIntensity;
   }
 
   btnTime.textContent = TIME_LABELS[gameConfig.timeOfDay];
@@ -480,12 +490,14 @@ function setupGridModels() {
     scene.remove(bundle.root);
     bundle.root.visible = false;
     if (bundle.beams) bundle.beams.forEach((b) => (b.visible = false));
+    if (bundle.headSpot) bundle.headSpot.visible = false;
     if (bundle.nosLight) bundle.nosLight.visible = false;
   }
 
   playerCar = nextPlayer;
   playerCar.root.visible = true;
   if (playerCar.beams) playerCar.beams.forEach((b) => (b.visible = appPhase !== 'menu'));
+  if (playerCar.headSpot) playerCar.headSpot.visible = appPhase !== 'menu';
   if (playerCar.nosLight) playerCar.nosLight.visible = true;
   scene.add(playerCar.root);
 
@@ -567,6 +579,9 @@ const state = {
   lastSector: 0,
   biome: 'coast',
   braking: false,
+  brakeHold: 0,
+  slipYaw: 0,
+  onHazard: false,
   onGrass: false,
   sparkCooldown: 0,
   nos: 100,
@@ -729,6 +744,9 @@ function placePlayerAtStart() {
   state.lastSector = 0;
   state.biome = s.biome;
   state.braking = false;
+  state.brakeHold = 0;
+  state.slipYaw = 0;
+  state.onHazard = false;
   state.onGrass = false;
   state.nos = 100;
   state.nosActive = false;
@@ -1124,10 +1142,11 @@ function stepDrive(dt) {
     state.nos = Math.min(100, state.nos + (baseRegen + driftRegen + draftRegen) * meta.nosMul * dt);
   }
 
-  // Slight weather grip adjustments for authentic driving feel
+  // Slippery road grip & track hazard (rain puddles / snow drifts)
+  state.onHazard = worldBundle.isOnRoadHazard(state.x, state.z);
   const weatherGrip =
-    gameConfig.weather === 'snow' ? 0.84 :
-    gameConfig.weather === 'rain' ? 0.90 : 1.0;
+    gameConfig.weather === 'snow' ? (state.onHazard ? 0.50 : 0.68) :
+    gameConfig.weather === 'rain' ? (state.onHazard ? 0.60 : 0.78) : 1.0;
 
   const curKmh = Math.abs(state.speed) * 3.6;
   const baseMaxMs = meta.maxSpeedKmh / 3.6;
@@ -1145,11 +1164,9 @@ function stepDrive(dt) {
     maxMs = Math.min(maxMs, gMaxMs);
 
     state.rpm = Math.max(0.18, Math.min(1.0, (curKmh - gMin * 0.6) / Math.max(25, gMax - gMin * 0.6)));
-    // Punchy lower gears, sluggish if upshifted way too early
     if (curKmh < gMin * 0.72) gearTorqueMul = 0.45;
     else gearTorqueMul = 1.18 - (state.gear - 1) * 0.05;
 
-    // Gentle engine braking when over-revved above current gear ceiling
     if (state.speed > gMaxMs) {
       state.speed -= Math.min(state.speed - gMaxMs, 18 * dt);
       gearTorqueMul = 0;
@@ -1160,9 +1177,19 @@ function stepDrive(dt) {
     state.rpm = Math.max(0.2, Math.min(1.0, (curKmh - prev) / Math.max(25, GEAR_MAX_KMH[state.gear] - prev)));
   }
 
-  // Smooth steering
-  const targetSteer = steerInput * Math.max(0.32, 1.0 - (Math.abs(state.speed) / (meta.nosSpeedKmh / 3.6)) * 0.62);
-  state.steer += (targetSteer - state.steer) * Math.min(1, dt * 10 * meta.gripMul * weatherGrip);
+  // Steering response + slippery oversteer slide in rain/snow!
+  const targetSteer = steerInput * Math.max(0.32, 1.0 - (Math.abs(state.speed) / (meta.nosSpeedKmh / 3.6)) * 0.60);
+  const steerResp = 10 * meta.gripMul * (gameConfig.weather === 'snow' ? 0.62 : gameConfig.weather === 'rain' ? 0.76 : 1.0);
+  state.steer += (targetSteer - state.steer) * Math.min(1, dt * steerResp);
+
+  // Subtle lateral slide momentum so rain puddles & snow drifts feel genuinely slippery
+  const isSlippery = gameConfig.weather === 'rain' || gameConfig.weather === 'snow';
+  if (isSlippery && Math.abs(state.speed) > 16) {
+    const slidePush = state.steer * (state.onHazard ? 0.95 : 0.42) * (Math.abs(state.speed) / 80);
+    state.slipYaw += (slidePush - state.slipYaw) * Math.min(1, dt * (state.onHazard ? 4.2 : 2.2));
+  } else {
+    state.slipYaw *= Math.max(0, 1 - 6.5 * dt);
+  }
 
   // Acceleration / Drag
   const sr = Math.abs(state.speed) / Math.max(10, maxMs);
@@ -1179,11 +1206,16 @@ function stepDrive(dt) {
     state.speed -= Math.min(state.speed - baseMaxMs, 11.5 * dt);
   }
 
+  // Realistic LESS-sensitive progressive braking (ramping smoothly instead of instant lock-up!)
   if (brake > 0) {
-    if (state.speed > 1.0) state.speed -= 29.0 * weatherGrip * brake * dt;
-    else state.speed -= 12.0 * brake * dt;
+    state.brakeHold = Math.min(1.0, state.brakeHold + dt * 2.1);
+    const progBrake = (0.35 + 0.65 * state.brakeHold) * brake;
+    if (state.speed > 1.0) state.speed -= 14.2 * weatherGrip * progBrake * dt;
+    else state.speed -= 9.5 * progBrake * dt;
+  } else {
+    state.brakeHold = Math.max(0, state.brakeHold - dt * 4.5);
   }
-  if (handbrake) state.speed *= Math.max(0, 1 - 2.6 * weatherGrip * dt);
+  if (handbrake) state.speed *= Math.max(0, 1 - (1.35 * weatherGrip) * dt);
   if (state.onGrass && !state.nosActive) state.speed *= Math.max(0, 1 - 0.85 * dt);
 
   state.speed = Math.max(-22, Math.min(meta.nosSpeedKmh / 3.6, state.speed));
@@ -1191,11 +1223,13 @@ function stepDrive(dt) {
 
   const speedFactor = Math.min(1, Math.abs(state.speed) / 14);
   const turnSign = state.speed >= -0.2 ? 1 : -1;
-  const turnRate = state.steer * 1.65 * meta.gripMul * weatherGrip * speedFactor * turnSign * (handbrake ? 1.35 : 1.0);
+  const turnRate = (state.steer + state.slipYaw * 0.45) * 1.65 * meta.gripMul * weatherGrip * speedFactor * turnSign * (handbrake ? 1.4 : 1.0);
   state.yaw += turnRate * dt;
 
-  state.x += Math.sin(state.yaw) * state.speed * dt;
-  state.z += Math.cos(state.yaw) * state.speed * dt;
+  // Apply gentle lateral drift vector when slipping on rain/snow
+  const moveYaw = state.yaw - state.slipYaw * (isSlippery ? 0.24 : 0.0);
+  state.x += Math.sin(moveYaw) * state.speed * dt;
+  state.z += Math.cos(moveYaw) * state.speed * dt;
 
   const near = track.findNearest(state.x, state.z, state.sampleIdx);
   state.sampleIdx = near.index;
@@ -1393,6 +1427,10 @@ function updateHUD(near) {
   const kmh = Math.round(Math.abs(state.speed) * 3.6);
   hudSpeed.textContent = kmh;
   hudGear.textContent = state.speed < -0.5 ? 'R' : `G${state.gear}`;
+  // Drive SVG Analog Speedometer Gauge arc & sweeping needle (-120° -> +120°)
+  const gaugeNorm = Math.max(0, Math.min(1, kmh / 450));
+  if (gaugeArc) gaugeArc.setAttribute('stroke-dashoffset', (284 * (1 - gaugeNorm)).toFixed(1));
+  if (gaugeNeedle) gaugeNeedle.setAttribute('transform', `rotate(${(-120 + gaugeNorm * 240).toFixed(1)} 100 92)`);
   const barPct = gameConfig.transmission === 'manual' ? state.rpm * 100 : Math.min(100, (kmh / 450) * 100);
   hudSpeedFill.style.width = `${Math.max(0, Math.min(100, barPct)).toFixed(1)}%`;
   const needShift = gameConfig.transmission === 'manual' && state.gear < 7 && state.rpm > 0.9;
@@ -1531,8 +1569,10 @@ function animate(now) {
     camera.updateProjectionMatrix();
     camera.lookAt(targetX, state.smoothY - 0.55, targetZ);
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = false));
+    if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = false;
   } else if (mode !== 'orbit' && appPhase !== 'orbit_preview') {
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = true));
+    if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = true;
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
     const shake = state.nosAmount * 0.08;

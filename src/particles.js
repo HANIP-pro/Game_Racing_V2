@@ -217,10 +217,10 @@ export function createParticleSystem(scene) {
 
       const slipAmount = Math.abs(carState.steer) * Math.min(1, speedAbs / 35) + (carState.braking && speedAbs > 18 ? 0.85 : 0);
       const offTrack = carState.onGrass && speedAbs > 8;
-      const wetRoad = (weather === 'rain' || carState.biome === 'coast') && speedAbs > 28;
-      const snowSpray = (weather === 'snow' || (carState.biome === 'mountain' && carState.y > 280)) && speedAbs > 24;
+      const wetRoad = (weather === 'rain' || carState.biome === 'coast') && speedAbs > (carState.onHazard ? 12 : 26);
+      const snowSpray = (weather === 'snow' || (carState.biome === 'mountain' && carState.y > 280)) && speedAbs > (carState.onHazard ? 12 : 22);
 
-      emitAccum += dt * (slipAmount > 0.28 || offTrack || wetRoad || snowSpray ? 45 : 0);
+      emitAccum += dt * (slipAmount > 0.28 || offTrack || wetRoad || snowSpray ? (carState.onHazard ? 82 : 45) : 0);
       while (emitAccum >= 1) {
         emitAccum -= 1;
         for (const side of [-1.05, 1.05]) {
