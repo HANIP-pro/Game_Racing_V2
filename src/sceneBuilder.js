@@ -834,56 +834,136 @@ function buildRiverBridge(sample) {
   return grp;
 }
 
+function buildGroundedPitComplex(sample, timeUniform) {
+  // Grounded Start/Finish Pit Complex for Map 2:
+  // Positioned cleanly 46m LEFT of centerline; since local +X points toward -right (AWAY from road
+  // when rotated by atan2(tx, tz)), EVERY building edge stays >= 14m outside the guardrail!
+  const group = new THREE.Group();
+  group.position.set(sample.x - sample.rx * 46, sample.y, sample.z - sample.rz * 46);
+  group.rotation.y = Math.atan2(sample.tx, sample.tz);
+
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.25 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42, metalness: 0.38 });
+  const foundMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.90, metalness: 0.08 });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.5,
+    metalness: 0.85, roughness: 0.08, clearcoat: 1.0,
+  });
+
+  // Deep solid concrete foundation plinth extending 28m below grade so zero end ever floats!
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(24, 28, 122), foundMat);
+  plinth.position.set(12, -13.6, 0);
+  plinth.receiveShadow = true;
+  group.add(plinth);
+
+  const garage = new THREE.Mesh(new THREE.BoxGeometry(20, 11, 116), bodyMat);
+  garage.position.set(12, 5.5, 0);
+  garage.castShadow = true;
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(23, 1.1, 120), roofMat);
+  roof.position.set(12, 11.5, 0);
+  const suite = new THREE.Mesh(new THREE.BoxGeometry(15, 4.4, 96), glassMat);
+  suite.position.set(12, 14.2, 0);
+  const topDeck = new THREE.Mesh(new THREE.BoxGeometry(18, 0.9, 102), roofMat);
+  topDeck.position.set(12, 16.8, 0);
+  group.add(garage, roof, suite, topDeck);
+
+  // Subtle awning facing road, still safely > 10m outside guardrail
+  const awningTex = createSponsorTexture('SYLVA GP', '#a3e635');
+  const awningMat = createClothMaterial(awningTex, timeUniform, 0xffffff, 0.18);
+  for (let z = -36; z <= 36; z += 36) {
+    const awning = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 22, 4, 2), awningMat);
+    awning.rotation.x = -Math.PI / 2 + 0.14;
+    awning.position.set(-0.2, 5.8, z);
+    group.add(awning);
+  }
+
+  // Grounded Race Control Tower on the outer side
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(13, 32, 13), bodyMat);
+  tower.position.set(13, 16, 36);
+  tower.castShadow = true;
+  const towerTop = new THREE.Mesh(new THREE.BoxGeometry(17, 6.0, 17), glassMat);
+  towerTop.position.set(13, 34.5, 36);
+  const towerCap = new THREE.Mesh(new THREE.BoxGeometry(19, 1.1, 19), roofMat);
+  towerCap.position.set(13, 38.0, 36);
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 14, 6), roofMat);
+  antenna.position.set(13, 45.2, 36);
+  const beacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.8, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff2a3c })
+  );
+  beacon.position.set(13, 52.6, 36);
+  group.add(tower, towerTop, towerCap, antenna, beacon);
+
+  // Illuminated garage bays facing the road
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0xffe4b5, emissiveIntensity: 0.45 });
+  for (let z = -42; z <= 42; z += 16.8) {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.8, 10), doorMat);
+    door.position.set(1.9, 2.4, z);
+    group.add(door);
+  }
+  return group;
+}
+
 function createHeightField(track) {
   const b = track.bounds;
   if (track.isValleyMap) {
     const swampY = track.swampWaterY ?? 5.4;
     const riverPts = track.riverPoints || [];
     const swampRightX = b.minX + b.width * 0.30;
+    const centerX = (b.minX + b.maxX) * 0.5;
+    const centerZ = (b.minZ + b.maxZ) * 0.5;
     return function evalTerrain(vx, vz) {
       const near = track.findNearest(vx, vz);
       const d = near.absDist;
-      const blend = Math.max(0, Math.min(1, (d - (BARRIER_OFFSET + 8)) / 220));
+      const blend = Math.max(0, Math.min(1, (d - (BARRIER_OFFSET + 14)) / 260));
       const smooth = blend * blend * (3 - 2 * blend);
 
+      // Gentle rolling hills noise (low-frequency, zero sharp ridges or facets!)
       const macro =
-        Math.sin(vx * 0.0014) * Math.cos(vz * 0.0016) * 42 +
-        Math.sin(vx * 0.0034 + vz * 0.0029) * 18;
+        Math.sin(vx * 0.00105) * Math.cos(vz * 0.00118) * 34 +
+        Math.sin(vx * 0.00215 + vz * 0.00195) * 14 +
+        Math.cos((vx - vz) * 0.00085) * 18;
 
-      // Alpine mountain peaks cradling S2 Gunung Garuda (NE quadrant)
-      const pk1 = Math.exp(-(((vx - (b.maxX + 180)) / 920) ** 2 + ((vz - (b.minZ + 120)) / 900) ** 2)) * 285;
-      const pk2 = Math.exp(-(((vx - (b.maxX - 780)) / 820) ** 2 + ((vz - (b.minZ - 260)) / 820) ** 2)) * 235;
-      const pk3 = Math.exp(-(((vx - (b.maxX + 140)) / 680) ** 2 + ((vz - (b.minZ + 1350)) / 660) ** 2)) * 165;
+      // Broad, smooth alpine massifs behind S2 Gunung Garuda (no pointy spikes!)
+      const pk1 = Math.exp(-(((vx - (b.maxX + 240)) / 1380) ** 2 + ((vz - (b.minZ + 80)) / 1320) ** 2)) * 215;
+      const pk2 = Math.exp(-(((vx - (b.maxX - 860)) / 1280) ** 2 + ((vz - (b.minZ - 320)) / 1220) ** 2)) * 180;
+      const pk3 = Math.exp(-(((vx - (b.maxX + 180)) / 1180) ** 2 + ((vz - (b.minZ + 1420)) / 1160) ** 2)) * 125;
       const mountainMass = (pk1 + pk2 + pk3) * smooth;
 
-      // Lowland swamp basin on the west side
-      const swampX = Math.max(0, Math.min(1, (swampRightX - vx) / 480));
-      const swampZ = Math.max(0, Math.min(1, (b.depth * 0.56 - Math.abs(vz - (b.minZ + b.maxZ) * 0.5)) / 420));
-      const swampBlend = swampX * swampZ;
+      // Smooth oval swamp basin on the west side (no sharp left rectangle edge!)
+      const swampRight = Math.max(0, Math.min(1, (swampRightX - vx) / 560));
+      const swampLeft = Math.max(0, Math.min(1, (vx - (b.minX - 650)) / 620));
+      const swampZ = Math.max(0, Math.min(1, (b.depth * 0.56 - Math.abs(vz - centerZ)) / 520));
+      const swampBlend = swampRight * swampLeft * swampZ;
 
-      let y = (near.py - 1.35) * (1 - smooth) + (near.py - 8.5 + macro) * smooth + mountainMass;
+      // Smooth distance-to-center soft falloff for outer horizon ring
+      const edgeR = Math.hypot((vx - centerX) / (b.width * 0.72 + 1200), (vz - centerZ) / (b.depth * 0.72 + 1200));
+      const edgeSoft = Math.max(0, Math.min(1, (edgeR - 0.85) / 0.55));
 
-      // Carve winding river channel in S4 valley
+      let y = (near.py - 1.65) * (1 - smooth) + (near.py - 10.0 + macro) * smooth + mountainMass;
+
+      // Softly carve winding river channel in S4 valley
       const dRiv = distToRiverPts(riverPts, vx, vz);
-      if (dRiv < 145) {
-        const rf = Math.max(0, 1 - dRiv / 145);
+      if (dRiv < 175) {
+        const rf = Math.max(0, 1 - dRiv / 175);
         const carve = rf * rf * (3 - 2 * rf);
-        y = THREE.MathUtils.lerp(y, 1.4, carve * 0.88);
+        y = THREE.MathUtils.lerp(y, 1.8, carve * 0.86);
       }
 
-      // Flatten/submerge swamp marsh basin around peat islets
-      if (swampBlend > 0.04 && d > BARRIER_OFFSET + 10) {
-        const peatTarget = swampY - 3.6 + Math.sin(vx * 0.011) * Math.cos(vz * 0.010) * 4.8;
-        const carve = Math.min(1, smooth * swampBlend * 0.94);
+      // Gently depress lowland swamp basin around peat islets
+      if (swampBlend > 0.01) {
+        const peatTarget = swampY - 3.0 + Math.sin(vx * 0.008) * Math.cos(vz * 0.0075) * 4.2;
+        const carve = Math.min(1, smooth * swampBlend * 0.90);
         y = THREE.MathUtils.lerp(y, peatTarget, carve);
-      } else if (d > 150 && dRiv >= 145) {
-        y = Math.max(12.5, y);
+      } else if (d > 170 && dRiv >= 175) {
+        y = Math.max(12.0, y);
       }
 
-      // Guarantee zero terrain clipping on road, shoulders, and tight mountain switchbacks!
-      if (d < BARRIER_OFFSET + 65 && dRiv > 85) {
-        y = Math.min(y, near.py - 1.55);
+      // Gently roll outer perimeter down to meadow horizon instead of cliff edge
+      if (edgeSoft > 0) {
+        y = THREE.MathUtils.lerp(y, 14.0 + macro * 0.45, edgeSoft * edgeSoft);
       }
+
       return { y, near, oceanBlend: 0, swampBlend, dRiv };
     };
   }
@@ -995,9 +1075,9 @@ export function buildCircuitWorld(scene, renderer, track) {
     map: contactAOTex, transparent: true, depthWrite: false, opacity: 0.78,
   });
 
-  // 4. Sculpted Multi-Biome Terrain with expansive textured outer skirt
-  const terrainW = Math.max(b.width, b.depth) + 6400;
-  const tSegs = 160;
+  // 4. Sculpted Multi-Biome Terrain (higher density + Gaussian smoothing for Map 2 = zero spikes/cuts!)
+  const terrainW = Math.max(b.width, b.depth) + (track.isValleyMap ? 3200 : 6400);
+  const tSegs = track.isValleyMap ? 224 : 160;
   const tStride = tSegs + 1;
   const tHalf = terrainW * 0.5;
   const tCell = terrainW / tSegs;
@@ -1006,6 +1086,8 @@ export function buildCircuitWorld(scene, renderer, track) {
 
   const posAttr = tGeo.attributes.position;
   const gridY = new Float32Array(tStride * tStride);
+  const gridNear = track.isValleyMap ? new Array(tStride * tStride) : null;
+  const gridMeta = track.isValleyMap ? new Array(tStride * tStride) : null;
   const vColors = new Float32Array(posAttr.count * 3);
   const cSeabed = new THREE.Color(0x0d5e72);
   const cSand = new THREE.Color(0xdfc792);
@@ -1018,27 +1100,99 @@ export function buildCircuitWorld(scene, renderer, track) {
   const cSnow = new THREE.Color(0xeef4fa);
   const cHillGold = new THREE.Color(0x7c9839);
   const cRiverBank = new THREE.Color(0x5b6c61);
-  const cSwampMud = new THREE.Color(0x28351c);
-  const cSwampMoss = new THREE.Color(0x3f5228);
+  const cSwampMud = new THREE.Color(0x2e3c20);
+  const cSwampMoss = new THREE.Color(0x45582b);
   const tmpCol = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i);
     const vz = posAttr.getZ(i);
-    const { y, oceanBlend, swampBlend, dRiv } = evalTerrain(vx, vz);
-    posAttr.setY(i, y);
+    const meta = evalTerrain(vx, vz);
     const ix = Math.max(0, Math.min(tSegs, Math.round((vx + tHalf) / tCell)));
     const iz = Math.max(0, Math.min(tSegs, Math.round((vz + tHalf) / tCell)));
-    gridY[iz * tStride + ix] = y;
+    const gIdx = iz * tStride + ix;
+    gridY[gIdx] = meta.y;
+    if (gridNear) {
+      gridNear[gIdx] = meta.near;
+      gridMeta[gIdx] = meta;
+    } else {
+      posAttr.setY(i, meta.y);
+    }
+  }
+
+  // Multi-pass Gaussian blur on Map 2 terrain removes ALL Voronoi switchback cliffs & spiky shards!
+  if (track.isValleyMap) {
+    const blurBuf = new Float32Array(gridY.length);
+    for (let pass = 0; pass < 4; pass++) {
+      for (let iz = 0; iz < tStride; iz++) {
+        for (let ix = 0; ix < tStride; ix++) {
+          let sum = 0, wSum = 0;
+          for (let dz = -1; dz <= 1; dz++) {
+            const nz = iz + dz;
+            if (nz < 0 || nz >= tStride) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = ix + dx;
+              if (nx < 0 || nx >= tStride) continue;
+              const w = (dx === 0 ? 2 : 1) * (dz === 0 ? 2 : 1);
+              sum += gridY[nz * tStride + nx] * w;
+              wSum += w;
+            }
+          }
+          blurBuf[iz * tStride + ix] = sum / wSum;
+        }
+      }
+      gridY.set(blurBuf);
+    }
+
+    // Cosine-feathered road clearance pass: zero mountain/foothill EVER enters road, shoulders, or barriers!
+    for (let gIdx = 0; gIdx < gridY.length; gIdx++) {
+      const near = gridNear[gIdx];
+      const meta = gridMeta[gIdx];
+      if (!near || !meta) continue;
+      const d = near.absDist;
+      const maxRoadY = near.py - 1.75;
+      if (d < BARRIER_OFFSET + 32) {
+        if (gridY[gIdx] > maxRoadY) gridY[gIdx] = maxRoadY;
+      } else if (d < BARRIER_OFFSET + 125) {
+        const t = (d - (BARRIER_OFFSET + 32)) / 93;
+        const s = t * t * (3 - 2 * t);
+        const cap = maxRoadY + (gridY[gIdx] - maxRoadY) * s;
+        if (gridY[gIdx] > cap) gridY[gIdx] = cap;
+      }
+      // Keep river channel submerged under water ribbon
+      if (meta.dRiv < 95 && d > BARRIER_OFFSET + 20) {
+        gridY[gIdx] = Math.min(gridY[gIdx], 2.5);
+      }
+    }
+
+    // Write smoothed heights back into geometry
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vz = posAttr.getZ(i);
+      const ix = Math.max(0, Math.min(tSegs, Math.round((vx + tHalf) / tCell)));
+      const iz = Math.max(0, Math.min(tSegs, Math.round((vz + tHalf) / tCell)));
+      posAttr.setY(i, gridY[iz * tStride + ix]);
+    }
+  }
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i);
+    const vz = posAttr.getZ(i);
+    const ix = Math.max(0, Math.min(tSegs, Math.round((vx + tHalf) / tCell)));
+    const iz = Math.max(0, Math.min(tSegs, Math.round((vz + tHalf) / tCell)));
+    const gIdx = iz * tStride + ix;
+    const y = gridY[gIdx];
+    const meta = gridMeta ? gridMeta[gIdx] : evalTerrain(vx, vz);
+    const { oceanBlend, swampBlend, dRiv } = meta;
 
     const mNoise = tileableFBM((vx + 5000) * 0.00018, (vz + 5000) * 0.00018, 6, 3, 131);
     const mFine = tileableFBM((vx + 5000) * 0.00065, (vz + 5000) * 0.00065, 8, 2, 211);
 
-    if (track.isValleyMap && swampBlend > 0.30 && y < 30) {
-      const st = Math.max(0, Math.min(1, (y - 1) / 14));
+    if (track.isValleyMap && swampBlend > 0.25 && y < 28) {
+      const st = Math.max(0, Math.min(1, (y - 1) / 16));
       tmpCol.lerpColors(cSwampMud, cSwampMoss, st);
-    } else if (track.isValleyMap && dRiv < 140 && y < 44) {
-      const rt = Math.max(0, Math.min(1, (dRiv - 40) / 100));
+    } else if (track.isValleyMap && dRiv < 145 && y < 44) {
+      const rt = Math.max(0, Math.min(1, (dRiv - 40) / 105));
       tmpCol.lerpColors(cRiverBank, cGrassLow, rt);
     } else if (track.isValleyMap && y < 185) {
       const elevT = Math.max(0, Math.min(1, (y - 12) / 173));
@@ -1257,8 +1411,10 @@ export function buildCircuitWorld(scene, renderer, track) {
     world.add(buildOverheadArch(s, sec.code, label, sec.color, ROAD_WIDTH + 9));
   });
 
-  // 12. Circuit Landmarks (Pit Complex, Expanded Spectator Grandstands across all sectors, Coastal Lighthouse)
-  world.add(buildPitComplex(track.samples[8], timeUniform));
+  // 12. Circuit Landmarks (Map 2: Start/Finish ONLY, grounded solid with deep foundations!)
+  world.add(track.isValleyMap
+    ? buildGroundedPitComplex(track.samples[8], timeUniform)
+    : buildPitComplex(track.samples[8], timeUniform));
 
   const standZones = [];
   const placeStand = (sampleIdx, side, offsetExtra, length, rows, colorHex) => {
@@ -1266,27 +1422,18 @@ export function buildCircuitWorld(scene, renderer, track) {
     const dist = BARRIER_OFFSET + offsetExtra;
     const gx = s.x + s.rx * dist * side;
     const gz = s.z + s.rz * dist * side;
+    const baseY = track.isValleyMap ? Math.min(s.y, sampleMeshY(gx, gz)) + 0.2 : s.y;
     const stand = buildGrandstand(length, rows, colorHex);
-    stand.position.set(gx, s.y, gz);
+    stand.position.set(gx, baseY, gz);
     stand.rotation.y = Math.atan2(s.tx, s.tz) + (side === 1 ? Math.PI / 2 : -Math.PI / 2);
     world.add(stand);
-    standZones.push({ x: gx, z: gz, r: length * 0.56 + 14 });
+    standZones.push({ x: gx, z: gz, r: length * 0.56 + 16 });
   };
 
-  const lmAt = (idx) => track.samples[track.landmarks[Math.min(track.landmarks.length - 1, idx)].sampleIndex];
   if (track.isValleyMap) {
-    // S1 Bukit Kencana
-    placeStand(10, 1, 28, 150, 7, 0x1e293b);
-    placeStand(46, 1, 26, 112, 6, 0x365314);
-    placeStand(track.landmarks[1].sampleIndex, -1, 30, 108, 5, 0x3f6212);
-    // S2 Gunung Garuda
-    placeStand(track.landmarks[2].sampleIndex, 1, 30, 96, 5, 0x334155);
-    // S3 Hutan Rimba
-    placeStand(track.landmarks[3].sampleIndex, -1, 30, 102, 5, 0x14532d);
-    // S4 Lembah Sungai (near Bridge #2)
-    placeStand(track.landmarks[5].sampleIndex + 12, 1, 30, 98, 5, 0x0e7490);
-    // S5 Rawa Berkabut entry overlook
-    placeStand(track.landmarks[7].sampleIndex - 22, -1, 32, 92, 5, 0x3f4f22);
+    // ONLY 2 grounded grandstands at Start/Finish (outer sectors stay wild: trees, rocks & tire barriers!)
+    placeStand(8, 1, 32, 118, 6, 0x1e293b);
+    placeStand(28, 1, 32, 86, 5, 0x365314);
   } else {
     // Start/Finish & S1 Forest Arena
     placeStand(10, 1, 28, 160, 7, 0x1e293b);
@@ -1304,7 +1451,6 @@ export function buildCircuitWorld(scene, renderer, track) {
     // S5 Seaside Final Straight
     placeStand(track.landmarks[7].sampleIndex, 1, 28, 126, 6, 0x991b1b);
   }
-  void lmAt;
 
   const inStandZone = (px, pz) => {
     for (let i = 0; i < standZones.length; i++) {
@@ -1361,16 +1507,28 @@ export function buildCircuitWorld(scene, renderer, track) {
       map: tex, emissiveMap: tex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 1.25, side: THREE.DoubleSide,
     });
   });
-  for (let i = 0; i < track.count; i += 48) {
+  const boardLegMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.42 });
+  const sponsorStep = track.isValleyMap ? 180 : 48;
+  for (let i = 0; i < track.count; i += sponsorStep) {
+    if (track.isValleyMap && i > 60 && i < track.count - 30) continue; // Keep Start/Finish clean, wilderness outside!
     const s = track.samples[i];
-    const side = (i / 48) % 2 === 0 ? -1 : 1;
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.6), sponsorMats[(i / 48) % sponsorMats.length | 0]);
-    board.position.set(s.x + s.rx * (BARRIER_OFFSET + 2.4) * side, s.y + 3.4, s.z + s.rz * (BARRIER_OFFSET + 2.4) * side);
-    board.rotation.y = Math.atan2(s.tx, s.tz) + (side === 1 ? -Math.PI / 2 : Math.PI / 2);
+    const side = (i / sponsorStep) % 2 === 0 ? -1 : 1;
+    const bx = s.x + s.rx * (BARRIER_OFFSET + 3.2) * side;
+    const bz = s.z + s.rz * (BARRIER_OFFSET + 3.2) * side;
+    const yaw = Math.atan2(s.tx, s.tz) + (side === 1 ? -Math.PI / 2 : Math.PI / 2);
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.6), sponsorMats[(i / sponsorStep) % sponsorMats.length | 0]);
+    board.position.set(bx, s.y + 3.4, bz);
+    board.rotation.y = yaw;
     world.add(board);
+    // Grounded twin steel support legs extending deep below terrain
+    for (const lo of [-5.2, 5.2]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.42, 12, 0.42), boardLegMat);
+      leg.position.set(bx + s.tx * lo, s.y - 1.2, bz + s.tz * lo);
+      world.add(leg);
+    }
   }
 
-  // Braking Distance Boards (300/200/100)
+  // Braking Distance Boards (300/200/100) — grounded with steel posts!
   const boardMats = {
     300: new THREE.MeshBasicMaterial({ map: createBoardTexture('300'), side: THREE.DoubleSide }),
     200: new THREE.MeshBasicMaterial({ map: createBoardTexture('200'), side: THREE.DoubleSide }),
@@ -1387,10 +1545,14 @@ export function buildCircuitWorld(scene, renderer, track) {
     [300, 200, 100].forEach((lbl, k) => {
       const idx = (safeIdx - (2 - k) * 9 + track.count) % track.count;
       const s = track.samples[idx];
+      const bx = s.x - s.rx * (BARRIER_OFFSET + 3.2);
+      const bz = s.z - s.rz * (BARRIER_OFFSET + 3.2);
       const board = new THREE.Mesh(boardGeo, boardMats[lbl]);
-      board.position.set(s.x - s.rx * (BARRIER_OFFSET + 3.2), s.y + 3.0, s.z - s.rz * (BARRIER_OFFSET + 3.2));
+      board.position.set(bx, s.y + 3.0, bz);
       board.rotation.y = Math.atan2(s.tx, s.tz) + Math.PI;
-      world.add(board);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.32, 9.5, 0.32), boardLegMat);
+      leg.position.set(bx, s.y - 1.2, bz);
+      world.add(board, leg);
     });
   }
 
@@ -1489,7 +1651,8 @@ export function buildCircuitWorld(scene, renderer, track) {
     if (track.isValleyMap && dRiv < 92) continue;
     const y = sampleMeshY(tx, tz);
     if (y < 16 || y > 385) continue;
-    if (near.absDist < BARRIER_OFFSET + 12) continue;
+    const minTreeClear = track.isValleyMap ? (BARRIER_OFFSET + 18) : (BARRIER_OFFSET + 12);
+    if (near.absDist < minTreeClear) continue;
     if (near.index < 90 && near.absDist < 84) continue;
     if (inStandZone(tx, tz)) continue;
 
@@ -1556,7 +1719,8 @@ export function buildCircuitWorld(scene, renderer, track) {
     const { near, dRiv } = evalTerrain(ox, oz);
     if (track.isValleyMap && dRiv < 92) continue;
     const y = sampleMeshY(ox, oz);
-    if (y < 15.5 || y > 188 || near.absDist < BARRIER_OFFSET + 14) continue;
+    const minOakClear = track.isValleyMap ? (BARRIER_OFFSET + 19) : (BARRIER_OFFSET + 14);
+    if (y < 15.5 || y > 188 || near.absDist < minOakClear) continue;
     if (near.index < 90 && near.absDist < 84) continue;
     if (inStandZone(ox, oz)) continue;
     const sc = 0.78 + rand() * 1.1;
@@ -1730,8 +1894,8 @@ export function buildCircuitWorld(scene, renderer, track) {
     palmsPlaced = cypPlaced;
   }
 
-  // 18. Stratified Angular Granite Boulders (dark mossy AO base -> slate face -> snow/dust cap!)
-  const MAX_ROCKS = 420;
+  // 18. Stratified Angular Granite Boulders (Map 2: denser, deeply embedded, strict radius clearance!)
+  const MAX_ROCKS = track.isValleyMap ? 680 : 420;
   const rockGeo = createStratifiedBoulderGeo();
   const rockMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -1743,28 +1907,38 @@ export function buildCircuitWorld(scene, renderer, track) {
   const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, MAX_ROCKS);
   let rocksPlaced = 0;
   attempts = 0;
-  while (rocksPlaced < MAX_ROCKS && attempts < 9500) {
+  while (rocksPlaced < MAX_ROCKS && attempts < 18000) {
     attempts++;
-    const rx = b.minX - 500 + rand() * (b.width + 1800);
-    const rz = b.minZ - 650 + rand() * (b.depth + 1400);
+    let rx, rz;
+    if (track.isValleyMap && rocksPlaced < 420) {
+      const s = track.samples[(rand() * track.count) | 0];
+      const side = rand() < 0.5 ? -1 : 1;
+      const off = BARRIER_OFFSET + 36 + rand() * 145;
+      rx = s.x + s.rx * off * side + (rand() - 0.5) * 35;
+      rz = s.z + s.rz * off * side + (rand() - 0.5) * 35;
+    } else {
+      rx = b.minX - 500 + rand() * (b.width + 1800);
+      rz = b.minZ - 650 + rand() * (b.depth + 1400);
+    }
     const { near, dRiv } = evalTerrain(rx, rz);
-    if (track.isValleyMap && dRiv < 82) continue;
+    if (track.isValleyMap && dRiv < 96) continue;
     const y = sampleMeshY(rx, rz);
     if (y < 14) continue;
-    if (near.absDist < BARRIER_OFFSET + 20) continue;
-    if (near.index < 90 && near.absDist < 85) continue;
+    const isMound = y < 140;
+    const sc = isMound ? (1.0 + rand() * 1.6) : (1.1 + rand() * 2.1);
+    const minRockClear = track.isValleyMap ? (BARRIER_OFFSET + 26 + sc * 12) : (BARRIER_OFFSET + 20);
+    if (near.absDist < minRockClear) continue;
+    if (near.index < 90 && near.absDist < 90) continue;
     if (inStandZone(rx, rz)) continue;
-    // Skip sheer vertical cliff faces so boulders never appear floating on steep slopes
+    // Skip sheer slopes so boulders never hang off cliffs
     const slopeCheck = Math.max(
       Math.abs(y - sampleMeshY(rx + 28, rz)),
       Math.abs(y - sampleMeshY(rx, rz + 28))
     );
-    if (slopeCheck > 20) continue;
-    const isMound = y < 140;
-    const sc = isMound ? (1.1 + rand() * 2.8) : (0.9 + rand() * 2.2);
-    dummy.position.set(rx, y - sc * 2.4, rz);
+    if (slopeCheck > (track.isValleyMap ? 14 : 20)) continue;
+    dummy.position.set(rx, y - sc * (track.isValleyMap ? 3.2 : 2.4), rz);
     dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
-    dummy.scale.set(sc * (1.1 + rand() * 0.7), sc * (isMound ? 0.55 : 0.85), sc * (1.1 + rand() * 0.7));
+    dummy.scale.set(sc * (1.1 + rand() * 0.7), sc * (isMound ? 0.52 : 0.72), sc * (1.1 + rand() * 0.7));
     dummy.updateMatrix();
     rockInst.setMatrixAt(rocksPlaced, dummy.matrix);
     rocksPlaced++;
@@ -1772,37 +1946,42 @@ export function buildCircuitWorld(scene, renderer, track) {
   rockInst.count = rocksPlaced;
   world.add(rockInst);
 
-  // 18b. Circuit Ornaments: Pedestrian Footbridges, Tire Stacks, Marshal Huts, Scoreboard & Boats!
-  // Overhead pedestrian footbridges crossing S1 & S3 connecting infield islands
-  for (const bIdx of [track.sectors[0].i0 + 180, track.sectors[2].i0 + 110]) {
-    const bs = track.samples[bIdx % track.count];
-    const bridge = new THREE.Group();
-    bridge.position.set(bs.x, bs.y, bs.z);
-    bridge.rotation.y = Math.atan2(bs.tx, bs.tz);
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.55, roughness: 0.35 });
-    const glassM = new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, roughness: 0.1 });
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 18, 1.4, 6.2), steelMat);
-    deck.position.y = 10.5;
-    const glassWall = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 18, 3.0, 5.4), glassM);
-    glassWall.position.y = 12.6;
-    const roofB = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 19, 0.7, 7.0), steelMat);
-    roofB.position.y = 14.3;
-    for (const sx of [-(ROAD_WIDTH * 0.5 + 8), ROAD_WIDTH * 0.5 + 8]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 14.5, 4.8), steelMat);
-      leg.position.set(sx, 7.2, 0);
-      bridge.add(leg);
+  // 18b. Circuit Ornaments:
+  // Map 2: NO floating huts/tents/footbridges outside Start/Finish — replaced by grounded tire stacks!
+  if (!track.isValleyMap) {
+    // Overhead pedestrian footbridges crossing S1 & S3 connecting infield islands
+    for (const bIdx of [track.sectors[0].i0 + 180, track.sectors[2].i0 + 110]) {
+      const bs = track.samples[bIdx % track.count];
+      const bridge = new THREE.Group();
+      bridge.position.set(bs.x, bs.y, bs.z);
+      bridge.rotation.y = Math.atan2(bs.tx, bs.tz);
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.55, roughness: 0.35 });
+      const glassM = new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, roughness: 0.1 });
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 18, 1.4, 6.2), steelMat);
+      deck.position.y = 10.5;
+      const glassWall = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 18, 3.0, 5.4), glassM);
+      glassWall.position.y = 12.6;
+      const roofB = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 19, 0.7, 7.0), steelMat);
+      roofB.position.y = 14.3;
+      for (const sx of [-(ROAD_WIDTH * 0.5 + 8), ROAD_WIDTH * 0.5 + 8]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 14.5, 4.8), steelMat);
+        leg.position.set(sx, 7.2, 0);
+        bridge.add(leg);
+      }
+      bridge.add(deck, glassWall, roofB);
+      world.add(bridge);
     }
-    bridge.add(deck, glassWall, roofB);
-    world.add(bridge);
   }
 
-  // Digital LED Lap Scoreboard Tower beside Start/Finish
+  // Digital LED Lap Scoreboard Tower beside Start/Finish (deep grounded pole!)
   const scoreS = track.samples[6];
+  const scoreOff = track.isValleyMap ? 38 : 32;
   const scoreGroup = new THREE.Group();
-  scoreGroup.position.set(scoreS.x + scoreS.rx * 32, scoreS.y, scoreS.z + scoreS.rz * 32);
+  scoreGroup.position.set(scoreS.x + scoreS.rx * scoreOff, scoreS.y, scoreS.z + scoreS.rz * scoreOff);
   scoreGroup.rotation.y = Math.atan2(scoreS.tx, scoreS.tz) + Math.PI / 2;
-  const sPole = new THREE.Mesh(new THREE.BoxGeometry(3.2, 26, 3.2), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7 }));
-  sPole.position.y = 13;
+  const sPoleH = track.isValleyMap ? 44 : 26;
+  const sPole = new THREE.Mesh(new THREE.BoxGeometry(3.2, sPoleH, 3.2), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7 }));
+  sPole.position.y = track.isValleyMap ? 4 : 13;
   const sTex = createSponsorTexture('LAP 1 • 350 KM/J', '#ef4444');
   const sPanel = new THREE.Mesh(
     new THREE.BoxGeometry(24, 10, 1.4),
@@ -1812,57 +1991,91 @@ export function buildCircuitWorld(scene, renderer, track) {
   scoreGroup.add(sPole, sPanel);
   world.add(scoreGroup);
 
-  // Marshal Safety Huts & Tire Barrier Stacks around sharp corners
+  // Tire Barrier Stacks flush along guardrail on sharp bends (+ Marshal Huts only on Map 1)
   const hutMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
   const hutRoofMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 });
   const tireRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.85 });
-  for (let i = 20; i < track.count; i += 65) {
-    const s = track.samples[i];
-    const side = (i / 65) % 2 === 0 ? 1 : -1;
-    const hx = s.x + s.rx * (BARRIER_OFFSET + 8.5) * side;
-    const hz = s.z + s.rz * (BARRIER_OFFSET + 8.5) * side;
-    const hut = new THREE.Group();
-    hut.position.set(hx, s.y, hz);
-    hut.rotation.y = Math.atan2(s.tx, s.tz);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 4.2), hutMat);
-    body.position.y = 1.7;
-    const hRoof = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.5, 5.0), hutRoofMat);
-    hRoof.position.y = 3.6;
-    hut.add(body, hRoof);
-    world.add(hut);
+  const tireGeo = new THREE.CylinderGeometry(1.05, 1.05, 1.7, 10);
 
-    // Tire barrier stack beside hut on sharp bends
-    if (s.curvAbs > 0.0025) {
-      for (let t = 0; t < 4; t++) {
-        const tire = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.8, 10), t % 2 === 0 ? tireMat : tireRedMat);
-        tire.position.set(
-          s.x + s.rx * (BARRIER_OFFSET - 1.4) * side + s.tx * (t * 2.3 - 3.5),
-          s.y + 0.9,
-          s.z + s.rz * (BARRIER_OFFSET - 1.4) * side + s.tz * (t * 2.3 - 3.5)
-        );
-        world.add(tire);
+  if (track.isValleyMap) {
+    // Rich instanced red/black tire barrier stacks tucked cleanly along outside guardrails of sharp curves!
+    const tireTransforms = [];
+    const tireColors = [];
+    for (let i = 14; i < track.count - 14; i += 24) {
+      const s = track.samples[i];
+      if (s.curvAbs <= 0.0028) continue;
+      const side = s.curvSigned >= 0 ? -1 : 1;
+      for (let t = 0; t < 5; t++) {
+        const idx = (i + (t - 2) * 2 + track.count) % track.count;
+        const ts = track.samples[idx];
+        const ep = getEdgePoint(ts, (BARRIER_OFFSET - 1.35) * side);
+        tireTransforms.push([ep.x, ep.y + 0.82, ep.z]);
+        tireColors.push(t % 2 === 0 ? 0 : 1);
       }
     }
-  }
+    if (tireTransforms.length > 0) {
+      const tireInst = new THREE.InstancedMesh(tireGeo, new THREE.MeshStandardMaterial({ roughness: 0.88, metalness: 0.05 }), tireTransforms.length);
+      const tcBlack = new THREE.Color(0x18181b);
+      const tcRed = new THREE.Color(0xdc2626);
+      tireTransforms.forEach(([x, y, z], idx) => {
+        dummy.position.set(x, y, z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        tireInst.setMatrixAt(idx, dummy.matrix);
+        tireInst.setColorAt(idx, tireColors[idx] === 0 ? tcBlack : tcRed);
+      });
+      if (tireInst.instanceColor) tireInst.instanceColor.needsUpdate = true;
+      world.add(tireInst);
+    }
+  } else {
+    for (let i = 20; i < track.count; i += 65) {
+      const s = track.samples[i];
+      const side = (i / 65) % 2 === 0 ? 1 : -1;
+      const hx = s.x + s.rx * (BARRIER_OFFSET + 8.5) * side;
+      const hz = s.z + s.rz * (BARRIER_OFFSET + 8.5) * side;
+      const hut = new THREE.Group();
+      hut.position.set(hx, s.y, hz);
+      hut.rotation.y = Math.atan2(s.tx, s.tz);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 4.2), hutMat);
+      body.position.y = 1.7;
+      const hRoof = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.5, 5.0), hutRoofMat);
+      hRoof.position.y = 3.6;
+      hut.add(body, hRoof);
+      world.add(hut);
 
-  // Spectator Canopy Tents on the opposite side of Inner Arena (S1) & Valley Hairpin (S3)
-  const tentColors = [0x3b82f6, 0xef4444, 0xf59e0b, 0x10b981, 0xf8fafc];
-  for (const lmIdx of [1, 4]) {
-    const ls = track.samples[track.landmarks[lmIdx].sampleIndex];
-    for (let k = 0; k < 5; k++) {
-      const ox = ls.x - ls.rx * (BARRIER_OFFSET + 18 + k * 6) + ls.tx * ((k - 2) * 18);
-      const oz = ls.z - ls.rz * (BARRIER_OFFSET + 18 + k * 6) + ls.tz * ((k - 2) * 18);
-      if (inStandZone(ox, oz)) continue;
-      const ty = sampleMeshY(ox, oz);
-      if (ty < 12) continue;
-      const tent = new THREE.Mesh(
-        new THREE.ConeGeometry(5.5, 5.2, 4),
-        new THREE.MeshStandardMaterial({ color: tentColors[k % tentColors.length], roughness: 0.7 })
-      );
-      tent.position.set(ox, ty + 2.4, oz);
-      tent.rotation.y = Math.PI / 4 + k * 0.2;
-      world.add(tent);
+      if (s.curvAbs > 0.0025) {
+        for (let t = 0; t < 4; t++) {
+          const tire = new THREE.Mesh(tireGeo, t % 2 === 0 ? tireMat : tireRedMat);
+          tire.position.set(
+            s.x + s.rx * (BARRIER_OFFSET - 1.4) * side + s.tx * (t * 2.3 - 3.5),
+            s.y + 0.9,
+            s.z + s.rz * (BARRIER_OFFSET - 1.4) * side + s.tz * (t * 2.3 - 3.5)
+          );
+          world.add(tire);
+        }
+      }
+    }
+
+    // Spectator Canopy Tents on the opposite side of Inner Arena (S1) & Valley Hairpin (S3)
+    const tentColors = [0x3b82f6, 0xef4444, 0xf59e0b, 0x10b981, 0xf8fafc];
+    for (const lmIdx of [1, 4]) {
+      const ls = track.samples[track.landmarks[lmIdx].sampleIndex];
+      for (let k = 0; k < 5; k++) {
+        const ox = ls.x - ls.rx * (BARRIER_OFFSET + 18 + k * 6) + ls.tx * ((k - 2) * 18);
+        const oz = ls.z - ls.rz * (BARRIER_OFFSET + 18 + k * 6) + ls.tz * ((k - 2) * 18);
+        if (inStandZone(ox, oz)) continue;
+        const ty = sampleMeshY(ox, oz);
+        if (ty < 12) continue;
+        const tent = new THREE.Mesh(
+          new THREE.ConeGeometry(5.5, 5.2, 4),
+          new THREE.MeshStandardMaterial({ color: tentColors[k % tentColors.length], roughness: 0.7 })
+        );
+        tent.position.set(ox, ty + 2.4, oz);
+        tent.rotation.y = Math.PI / 4 + k * 0.2;
+        world.add(tent);
+      }
     }
   }
 
