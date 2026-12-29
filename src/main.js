@@ -14,6 +14,8 @@ import {
 } from './trackData.js';
 import { buildCircuitWorld } from './sceneBuilder.js';
 import { createCarModel } from './carBuilder.js';
+import { createParticleSystem } from './particles.js';
+import { createPostFX } from './postfx.js';
 
 const track = buildTrackData(36);
 
@@ -40,6 +42,7 @@ const btnOrbit = document.getElementById('mode-orbit');
 const btnChase = document.getElementById('cam-chase');
 const btnHood = document.getElementById('cam-hood');
 const btnHeli = document.getElementById('cam-heli');
+const btnRain = document.getElementById('btn-rain');
 const btnReset = document.getElementById('btn-reset');
 
 function fmtTime(sec) {
@@ -165,11 +168,11 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9bc4e6);
-const driveFog = new THREE.FogExp2(0xc7d9e8, 0.00014);
+scene.background = new THREE.Color(0xdca878);
+const driveFog = new THREE.FogExp2(0xd8a882, 0.00024); // warm golden-hour distance haze
 scene.fog = driveFog;
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 18000);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.8, 19000);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
 orbit.dampingFactor = 0.06;
@@ -178,9 +181,16 @@ orbit.minDistance = 80;
 orbit.maxDistance = 12000;
 orbit.enabled = false;
 
-const worldBundle = buildCircuitWorld(scene, track);
+const worldBundle = buildCircuitWorld(scene, renderer, track);
 const carModel = createCarModel();
 scene.add(carModel.root);
+const particles = createParticleSystem(scene);
+let postfx = null;
+try {
+  postfx = createPostFX(renderer, scene, camera);
+} catch {
+  postfx = null;
+}
 
 // WebGL context loss guard
 viewport.addEventListener('webglcontextlost', (e) => {
@@ -209,6 +219,7 @@ const state = {
   lap: 1,
   lastTrackDist: 0,
   lastSector: 0,
+  biome: 'coast',
   braking: false,
   onGrass: false,
 };
@@ -344,6 +355,12 @@ btnOrbit.addEventListener('click', () => setMode('orbit'));
 btnChase.addEventListener('click', () => setCameraMode('chase'));
 btnHood.addEventListener('click', () => setCameraMode('hood'));
 btnHeli.addEventListener('click', () => setCameraMode('heli'));
+btnRain.addEventListener('click', () => {
+  const next = !particles.isRain();
+  particles.setRain(next);
+  btnRain.classList.toggle('active', next);
+  showToast(next ? 'Cuaca: Hujan & semprotan air aktif' : 'Cuaca: Golden Hour cerah');
+});
 btnReset.addEventListener('click', resetCar);
 
 // Click minimap to teleport!
@@ -445,12 +462,16 @@ function stepDrive(dt) {
     const sign = near.lateral >= 0 ? 1 : -1;
     state.x = near.px + near.rx * maxLat * sign;
     state.z = near.pz + near.rz * maxLat * sign;
+    // Emit bright orange sparks when scraping guardrails at speed!
+    if (Math.abs(state.speed) > 10) {
+      particles.emitSparks(state.x + near.rx * 1.1 * sign, state.y, state.z + near.rz * 1.1 * sign, -near.rx * sign, -near.rz * sign, 12);
+    }
     state.speed *= 0.82;
-    // Gently align nose along barrier wall
     const wallYaw = Math.atan2(near.tx, near.tz);
     const diff = Math.atan2(Math.sin(wallYaw - state.yaw), Math.cos(wallYaw - state.yaw));
     state.yaw += diff * 0.35;
   }
+  state.biome = near.biome || track.sectors[near.sector].biome;
 
   // Lap & sector detection
   if (state.lastTrackDist > track.totalMeters * 0.85 && near.trackDist < track.totalMeters * 0.15) {
@@ -489,6 +510,7 @@ function stepAutopilot(dt) {
   state.sampleIdx = st.index;
   state.lapTime = st.time;
   state.onGrass = false;
+  state.biome = st.biome || track.sectors[st.sector].biome;
   state.steer = Math.max(-0.45, Math.min(0.45, (track.samples[st.index].curvSigned) * 38));
 
   return {
@@ -614,18 +636,24 @@ function animate(now) {
   }
 
   // Update 3D car transform (follow road slope & banking smoothly)
+  const speedNorm = Math.min(1, Math.abs(state.speed) / MAX_SPEED_MS);
   state.wheelSpin += (state.speed * dt) / 0.36;
   carModel.root.position.set(state.x, state.y + 0.04, state.z);
   const pitch = -Math.asin(Math.max(-0.4, Math.min(0.4, near.ty)));
   carModel.root.rotation.order = 'YXZ';
   carModel.root.rotation.set(pitch, state.yaw, near.banking * 0.7);
-  carModel.setSteerAndSpin(state.steer * 0.55, state.wheelSpin, state.braking);
+  carModel.setSteerAndSpin(state.steer * 0.55, state.wheelSpin, state.braking, speedNorm);
+
+  // Update animated world (clouds, ocean waves, cloth flags/awnings, car-following shadow map)
+  worldBundle.update(dt, mode === 'orbit' ? null : state);
+
+  // Update GPU particles (smoke, biome spray, sparks, rain)
+  particles.update(dt, state, camera);
 
   // Dynamic camera
   if (mode !== 'orbit') {
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
-    const speedNorm = Math.min(1, Math.abs(state.speed) / MAX_SPEED_MS);
 
     if (camMode === 'chase') {
       const isPortrait = window.innerHeight > window.innerWidth;
@@ -655,7 +683,12 @@ function animate(now) {
 
   updateHUD(near);
   drawMinimap();
-  renderer.render(scene, camera);
+  if (postfx && mode !== 'orbit') {
+    postfx.setSpeedNorm(speedNorm);
+    postfx.render();
+  } else {
+    renderer.render(scene, camera);
+  }
   requestAnimationFrame(animate);
 }
 
@@ -663,6 +696,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (postfx) postfx.setSize(window.innerWidth, window.innerHeight);
 });
 
 // Read-only test & inspection hook for QA
@@ -688,6 +722,10 @@ window.__CIRCUIT__ = {
   teleportToSample,
   setAutoTime: (t) => {
     state.autoTime = t;
+  },
+  setRain: (enabled) => {
+    particles.setRain(enabled);
+    btnRain.classList.toggle('active', Boolean(enabled));
   },
 };
 
