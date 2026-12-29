@@ -1,0 +1,280 @@
+# =============================================================================
+# 1. AeroVolt-4WD — Futuristic Tamiya Mini 4WD Hyper-Racer (v2 Hero Edition)
+# Widebody loft() + subsurf/bevel + weighted normals + hollow cockpit interior
+# + panel gaps + hollowed grille + mirrors + handles + wiper + antenna + exhaust
+# Convention: rot(90,0,0) maps loft station +z -> -Y (front -> +Z in Three.js)
+# Ground plane: Z = 0.0
+# =============================================================================
+
+smooth(58)
+
+# --- Separated PBR Palette (strict roughness tiers) ---
+_col_blue = (0.04, 0.30, 0.84)
+_col_white = (0.91, 0.94, 0.98)
+_col_trim = (0.09, 0.10, 0.12)     # satin/matte plastic & carbon (0.66-0.76)
+_col_seam = (0.025, 0.028, 0.035)  # deep recessed panel gap
+_col_tire = (0.05, 0.055, 0.062)   # matte rubber (0.90)
+_col_metal = (0.78, 0.82, 0.88)    # reflective chrome/alloy (0.16)
+_col_rim = (0.24, 0.27, 0.32)      # metallic gunmetal rim (0.18)
+_col_cyan = (0.04, 0.90, 1.0)
+_col_red = (1.0, 0.12, 0.18)
+_col_seat = (0.11, 0.13, 0.18)
+_col_cage = (0.04, 0.72, 0.92)     # anodized cyan roll cage
+
+def mk_bar(sx, sy, sz, rx, ry, rz, mx, my, mz) = box(sx, sy, sz) | rot(rx, ry, rz) | move(mx, my, mz)
+def sec_wide(w, hb, ht, c=0.14, crown=0.05) = fillet2d([(-w*0.47, hb, c*0.6), (w*0.47, hb, c*0.6), (w*0.50, hb+(ht-hb)*0.52, c), (w*0.42, ht, c*1.1), (0, ht+crown, c*1.2), (-w*0.42, ht, c*1.1), (-w*0.50, hb+(ht-hb)*0.52, c)], segs=5)
+def sec_arch(w, hb, ht, c=0.12) = fillet2d([(-w*0.5, hb, c*0.5), (w*0.5, hb, c*0.5), (w*0.44, ht, c), (-w*0.44, ht, c)], segs=5)
+
+# Wheel & Roller macros
+def mk_tire(wx, wy, wz, r, w) = cyl(r, w, segs=44, axis="x") | bevel("sharp", 0.028, segs=3) | cut(cyl(r * 0.67, w + 0.08, segs=40, axis="x")) | smooth(60, weighted=true) | move(wx, wy, wz) | mat("tire_rubber", color=_col_tire, metallic=0.04, roughness=0.90)
+def mk_rim(wx, wy, wz, r, w) = cyl(r * 0.68, w * 0.72, segs=40, axis="x") | cut(cyl(r * 0.54, w + 0.08, segs=36, axis="x")) | add(cyl(r * 0.20, w * 0.78, segs=24, axis="x")) | add([box(w * 0.26, 0.044, r * 0.56) | move(0, 0, r * 0.27) | rot(i * 45, 0, 0) for i in range(8)]) | smooth(45, weighted=true) | move(wx, wy, wz) | mat("alloy_rim", color=_col_rim, metallic=0.94, roughness=0.18)
+def mk_rimglow(wx, wy, wz, r, w, sgn) = torus(r * 0.67, 0.015, segs=44, rings=12) | rot(0, 90, 0) | smooth(60, weighted=true) | move(wx + sgn * (w * 0.43), wy, wz) | mat("emissive_cyan", color=_col_cyan, metallic=0.15, roughness=0.12, emissive=_col_cyan)
+def mk_disc(wx, wy, wz, r, w, sgn) = cyl(r * 0.45, 0.036, segs=28, axis="x") | move(wx - sgn * (w * 0.14), wy, wz) | mat("brake_disc", color=(0.45, 0.48, 0.52), metallic=0.92, roughness=0.26)
+def mk_roller(gx, gy, gz, ro, hr) = cyl(ro, hr, segs=32) | cut(cyl(ro * 0.30, hr + 0.04, segs=18)) | cut(cyl(ro * 0.14, hr + 0.04, segs=12), at=[(ro * 0.62 * cos(i * 60 * pi / 180), ro * 0.62 * sin(i * 60 * pi / 180), 0) for i in range(6)]) | smooth(48, weighted=true) | move(gx, gy, gz) | mat("roller_metal", color=_col_metal, metallic=0.95, roughness=0.15)
+def mk_exhaust(ex, ey, ez) = cyl(0.072, 0.24, segs=28, axis="y") | cut(cyl(0.056, 0.28, segs=24, axis="y")) | bevel("sharp", 0.008, segs=2) | smooth(55, weighted=true) | move(ex, ey, ez) | mat("exhaust_metal", color=(0.76, 0.78, 0.82), metallic=0.96, roughness=0.14)
+
+# --- 1. Sculpted Widebody Main Shell (multi-station loft -> organic curves!) ---
+_body_loft = loft([
+  (-2.22, sec_wide(1.48, 0.24, 0.62, 0.14, 0.04)),  # rounded tapered rear bumper
+  (-1.90, sec_wide(1.94, 0.20, 0.78, 0.18, 0.06)),
+  (-1.38, sec_wide(2.22, 0.19, 0.86, 0.20, 0.07)),  # muscular rear widebody haunch
+  (-0.72, sec_wide(1.96, 0.18, 0.78, 0.16, 0.05)),  # tapered aero door waist
+  (0.00,  sec_wide(1.94, 0.18, 0.76, 0.16, 0.04)),
+  (0.70,  sec_wide(1.98, 0.18, 0.76, 0.16, 0.04)),
+  (1.36,  sec_wide(2.26, 0.19, 0.85, 0.20, 0.05)),  # wide front fender flare
+  (1.88,  sec_wide(1.94, 0.20, 0.64, 0.16, 0.03)),  # sloping hood drop
+  (2.22,  sec_wide(1.48, 0.22, 0.45, 0.12, 0.02))   # rounded front nose bumper
+]) | rot(90, 0, 0)
+
+# Wheel wells + hollowed front grille cavity + hollowed cockpit well
+_well_fl = cyl(0.42, 0.44, segs=36, axis="x") | move(-0.98, -1.36, 0.36)
+_well_fr = cyl(0.42, 0.44, segs=36, axis="x") | move(0.98, -1.36, 0.36)
+_well_rl = cyl(0.44, 0.48, segs=36, axis="x") | move(-1.00, 1.38, 0.38)
+_well_rr = cyl(0.44, 0.48, segs=36, axis="x") | move(1.00, 1.38, 0.38)
+_grille_cav = box(1.12, 0.34, 0.16) | bevel("vertical", 0.04, segs=2) | move(0, -2.14, 0.31)
+_cockpit_cav = loft([
+  (-0.76, sec_arch(0.98, 0.32, 0.96, 0.10)),
+  (0.08,  sec_arch(1.06, 0.32, 0.96, 0.10)),
+  (0.74,  sec_arch(0.96, 0.32, 0.96, 0.10))
+]) | rot(90, 0, 0) | move(0, 0.04, 0)
+
+body_paint = (_body_loft
+  | cut(_well_fl) | cut(_well_fr) | cut(_well_rl) | cut(_well_rr)
+  | cut(_grille_cav)
+  | cut(_cockpit_cav)
+  | smooth(60, weighted=true)
+  | mat("paint_pearl_white", color=_col_white, metallic=0.58, roughness=0.28))
+
+# Cobalt Blue racing cowl / hood contour ridge + sculpted rear flanks
+_cowl = loft([
+  (-2.12, sec_wide(0.68, 0.58, 0.89, 0.10, 0.04)),
+  (-1.35, sec_wide(0.86, 0.62, 0.96, 0.12, 0.05)),
+  (0.80,  sec_wide(0.76, 0.58, 0.88, 0.12, 0.04)),
+  (1.52,  sec_wide(0.68, 0.48, 0.84, 0.10, 0.04)),
+  (2.14,  sec_wide(0.56, 0.32, 0.58, 0.08, 0.02))
+]) | rot(90, 0, 0) | cut(_cockpit_cav) | cut(_grille_cav) | smooth(60, weighted=true)
+
+body_blue_cowl = (_cowl
+  | mat("paint_cobalt_blue", color=_col_blue, metallic=0.72, roughness=0.26))
+
+# Wide blue lower flank panels accenting the Mini 4WD silhouette
+_flank_l = box(0.10, 1.56, 0.24) | bevel("sharp", 0.03, segs=2) | smooth(55, weighted=true) | move(-0.98, 0.02, 0.42)
+_flank_r = box(0.10, 1.56, 0.24) | bevel("sharp", 0.03, segs=2) | smooth(55, weighted=true) | move(0.98, 0.02, 0.42)
+body_blue_flanks = union([_flank_l, _flank_r]) | mat("paint_cobalt_blue", color=_col_blue, metallic=0.72, roughness=0.26)
+
+# --- 2. Hollowed Front Grille Backing + Horizontal Slats ---
+grille_cavity = box(1.06, 0.14, 0.14, at=(0, -2.02, 0.31)) | mat("trim_matte", color=_col_seam, metallic=0.1, roughness=0.80)
+grille_slats = (union([
+  box(1.08, 0.05, 0.014, at=(0, -2.14, 0.275 + i * 0.032)) for i in range(3)
+] + [
+  box(0.018, 0.05, 0.13, at=(-0.32 + i * 0.32, -2.14, 0.31)) for i in range(3)
+]) | mat("trim_satin", color=_col_trim, metallic=0.32, roughness=0.68))
+
+# --- 3. Satin Carbon Undertray, Splitter, Side Skirts & Tamiya Guide Stays ---
+_split_plan = fillet2d([(-0.98, -2.38, 0.14), (0, -2.54, 0.18), (0.98, -2.38, 0.14), (1.08, -1.94, 0.10), (-1.08, -1.94, 0.10)], segs=6)
+front_splitter = extrude2d(_split_plan, 0.13, 0.20) | bevel("sharp", 0.015, segs=2) | smooth(45, weighted=true) | mat("trim_satin", color=_col_trim, metallic=0.25, roughness=0.70)
+
+_f_stay = box(2.78, 0.16, 0.055, at=(0, -2.28, 0.24)) | bevel("vertical", 0.04, segs=2)
+_r_stay = box(2.72, 0.16, 0.055, at=(0, 2.26, 0.30)) | bevel("vertical", 0.04, segs=2)
+stays = union([_f_stay, _r_stay]) | mat("trim_satin", color=_col_trim, metallic=0.30, roughness=0.68)
+
+skirt_l = box(0.16, 1.88, 0.08, at=(-1.03, 0.0, 0.18)) | bevel("sharp", 0.018, segs=2) | mat("trim_satin", color=_col_trim, metallic=0.25, roughness=0.72)
+skirt_r = box(0.16, 1.88, 0.08, at=(1.03, 0.0, 0.18)) | bevel("sharp", 0.018, segs=2) | mat("trim_satin", color=_col_trim, metallic=0.25, roughness=0.72)
+
+rear_diffuser = (box(1.76, 0.44, 0.22, at=(0, 2.08, 0.23))
+  | add([box(0.036, 0.36, 0.20, at=(-0.60 + i * 0.20, 2.20, 0.21)) for i in range(7)])
+  | mat("trim_satin", color=_col_trim, metallic=0.25, roughness=0.74))
+
+# --- 4. Dual Hollow Exhaust Pipes in Rear Bumper ---
+exhaust_l = mk_exhaust(-0.42, 2.20, 0.34)
+exhaust_r = mk_exhaust(0.42, 2.20, 0.34)
+
+# --- 5. Interior Cockpit (visible straight through transparent Fresnel glass!) ---
+cockpit_tub = box(0.96, 1.38, 0.06, at=(0, 0.04, 0.33)) | mat("interior_dark", color=(0.06, 0.065, 0.08), metallic=0.1, roughness=0.82)
+
+# Dashboard + subtle cyan glowing instrument cluster strip
+dashboard = (box(0.92, 0.30, 0.22) | bevel("sharp", 0.035, segs=2) | smooth(50, weighted=true) | move(0, -0.56, 0.62)
+  | mat("interior_dash", color=(0.09, 0.10, 0.12), metallic=0.15, roughness=0.72))
+dash_screen = mk_bar(0.32, 0.02, 0.07, -18, 0, 0, -0.24, -0.41, 0.68) | mat("emissive_cyan", color=_col_cyan, metallic=0.1, roughness=0.15, emissive=_col_cyan)
+
+# Tilted Steering wheel + column (left-hand drive)
+steer_col = cyl(0.024, 0.24, segs=16, axis="y") | rot(-18, 0, 0) | move(-0.24, -0.34, 0.64) | mat("interior_dark", color=(0.12, 0.13, 0.15), metallic=0.3, roughness=0.6)
+steer_wheel = (torus(0.115, 0.017, segs=28, rings=10)
+  | add(box(0.21, 0.018, 0.022))
+  | add(box(0.024, 0.018, 0.11) | move(0, 0, -0.055))
+  | rot(72, 0, 0) | move(-0.24, -0.23, 0.68)
+  | mat("interior_dark", color=(0.08, 0.09, 0.11), metallic=0.2, roughness=0.7))
+
+# Two sculpted bucket seats (base + bolstered angled backrest + headrest)
+def mk_seat(sx) = union([
+  box(0.32, 0.36, 0.07) | bevel("sharp", 0.02, segs=2) | move(sx, 0.06, 0.39),
+  box(0.31, 0.08, 0.44) | rot(-16, 0, 0) | bevel("sharp", 0.02, segs=2) | move(sx, 0.26, 0.60),
+  box(0.20, 0.08, 0.14) | rot(-10, 0, 0) | bevel("sharp", 0.025, segs=2) | move(sx, 0.33, 0.87),
+  box(0.05, 0.34, 0.12) | move(sx - 0.14, 0.08, 0.45),
+  box(0.05, 0.34, 0.12) | move(sx + 0.14, 0.08, 0.45)
+]) | smooth(45, weighted=true) | mat("interior_seat", color=_col_seat, metallic=0.05, roughness=0.82)
+
+seat_l = mk_seat(-0.24)
+seat_r = mk_seat(0.24)
+
+# Interior center rear-view mirror
+center_mirror = (union([
+  box(0.018, 0.018, 0.10, at=(0, -0.32, 1.00)),
+  box(0.18, 0.032, 0.055, at=(0, -0.30, 0.94)) | bevel("sharp", 0.01, segs=2)
+]) | mat("interior_dark", color=(0.12, 0.13, 0.16), metallic=0.4, roughness=0.5))
+
+# Thin tubular roll cage (main hoop + rear diagonals + roof bars)
+_cage_l = tube([(-0.42, -0.58, 0.72), (-0.40, -0.18, 1.05), (-0.40, 0.46, 1.03), (-0.42, 0.62, 0.56)], r=0.018, segs=12)
+_cage_r = tube([(0.42, -0.58, 0.72), (0.40, -0.18, 1.05), (0.40, 0.46, 1.03), (0.42, 0.62, 0.56)], r=0.018, segs=12)
+_cage_hoop = tube([(-0.41, 0.46, 0.56), (-0.40, 0.46, 1.03), (0.40, 0.46, 1.03), (0.41, 0.46, 0.56)], r=0.019, segs=12)
+_cage_x1 = tube([(-0.38, 0.46, 1.00), (0.38, 0.46, 0.56)], r=0.015, segs=10)
+_cage_x2 = tube([(0.38, 0.46, 1.00), (-0.38, 0.46, 0.56)], r=0.015, segs=10)
+roll_cage = union([_cage_l, _cage_r, _cage_hoop, _cage_x1, _cage_x2]) | smooth(50, weighted=true) | mat("roll_cage", color=_col_cage, metallic=0.75, roughness=0.25)
+
+# --- 6. Hollow Transparent Glass Canopy + Painted Roof Shell ---
+_canopy_outer = loft([
+  (-0.96, sec_arch(1.06, 0.72, 0.88, 0.14)),
+  (-0.35, sec_arch(1.02, 0.74, 1.15, 0.22)),
+  (0.32,  sec_arch(1.04, 0.72, 1.16, 0.22)),
+  (0.92,  sec_arch(1.08, 0.68, 0.78, 0.14))
+]) | rot(90, 0, 0) | move(0, 0.04, 0)
+_canopy_inner = loft([
+  (-0.90, sec_arch(0.98, 0.70, 0.84, 0.12)),
+  (-0.34, sec_arch(0.94, 0.72, 1.11, 0.20)),
+  (0.30,  sec_arch(0.96, 0.70, 1.12, 0.20)),
+  (0.86,  sec_arch(1.00, 0.66, 0.74, 0.12))
+]) | rot(90, 0, 0) | move(0, 0.04, 0)
+canopy_glass = (_canopy_outer
+  | cut(_canopy_inner)
+  | cut(box(1.5, 2.2, 0.5, at=(0, 0.04, 0.45)))
+  | smooth(62, weighted=true)
+  | mat("glass_physical", color=(0.06, 0.12, 0.22, 0.38), metallic=0.10, roughness=0.04, transmission=0.78, ior=1.52))
+
+roof_scoop = (box(0.28, 0.50, 0.11) | bevel("top_rim", 0.04, segs=3) | smooth(55, weighted=true) | move(0, 0.24, 1.17)
+  | mat("paint_cobalt_blue", color=_col_blue, metallic=0.72, roughness=0.26))
+
+# --- 7. Exterior Micro-Details: Panel Gaps, Mirrors, Door Handles, Wiper, Antenna ---
+panel_gaps = (union([
+  # Door shutlines (left & right)
+  box(0.012, 0.014, 0.44, at=(-1.00, -0.58, 0.48)),
+  box(0.012, 0.014, 0.44, at=(-1.00, 0.56, 0.48)),
+  box(0.012, 0.014, 0.44, at=(1.00, -0.58, 0.48)),
+  box(0.012, 0.014, 0.44, at=(1.00, 0.56, 0.48)),
+# Hood shutlines (slope DOWN toward front -Y -> +16 deg!)
+  mk_bar(0.012, 0.96, 0.012, 16, 0, -6, -0.44, -1.46, 0.65),
+  mk_bar(0.012, 0.96, 0.012, 16, 0, 6, 0.44, -1.46, 0.65),
+  # Rear deck shutline
+  box(0.84, 0.014, 0.014, at=(0, 1.78, 0.80))
+]) | mat("panel_gap", color=_col_seam, metallic=0.05, roughness=0.82))
+
+# Aerodynamic side mirrors (stalk + housing + glass)
+def mk_mirror(sgn) = union([
+  mk_bar(0.18, 0.04, 0.025, 0, sgn * -22, 0, sgn * 0.82, -0.60, 0.78),
+  box(0.16, 0.10, 0.075) | bevel("sharp", 0.022, segs=2) | move(sgn * 0.94, -0.58, 0.82)
+]) | smooth(52, weighted=true) | mat("paint_cobalt_blue", color=_col_blue, metallic=0.72, roughness=0.26)
+mirror_l = mk_mirror(-1.0)
+mirror_r = mk_mirror(1.0)
+
+# Flush door handles
+door_handles = (union([
+  box(0.024, 0.14, 0.032, at=(-1.01, 0.24, 0.64)),
+  box(0.024, 0.14, 0.032, at=(1.01, 0.24, 0.64))
+]) | mat("trim_satin", color=_col_trim, metallic=0.4, roughness=0.62))
+
+# Central endurance windshield wiper (seated flush on glass slope!)
+wiper = (union([
+  mk_bar(0.020, 0.42, 0.016, -24, 0, -14, 0.04, -0.58, 0.90)
+]) | mat("trim_matte", color=_col_seam, metallic=0.25, roughness=0.72))
+
+# Roof aero whip antenna
+antenna = (union([
+  box(0.032, 0.10, 0.055, at=(0, 0.56, 1.15)) | bevel("sharp", 0.012, segs=2),
+  cyl(0.008, 0.20, segs=10) | rot(18, 0, 0) | move(0, 0.60, 1.24)
+]) | mat("trim_satin", color=_col_trim, metallic=0.5, roughness=0.58))
+
+# --- 8. Dorsal Fin & Dual-Plane Tamiya Rear Wing ---
+dorsal_fin = (extrude2d([(0.72, 0.92), (0.94, 1.24), (1.82, 1.24), (1.96, 0.78)], -0.024, 0.024, plane="yz")
+  | mat("paint_cobalt_blue", color=_col_blue, metallic=0.72, roughness=0.26))
+wing_lower = mk_bar(2.16, 0.40, 0.042, -10, 0, 0, 0, 2.04, 1.12) | bevel("sharp", 0.012, segs=2) | smooth(45, weighted=true) | mat("trim_satin", color=_col_trim, metallic=0.35, roughness=0.65)
+wing_upper = mk_bar(2.20, 0.32, 0.042, -16, 0, 0, 0, 2.18, 1.33) | bevel("sharp", 0.012, segs=2) | smooth(45, weighted=true) | mat("trim_satin", color=_col_trim, metallic=0.35, roughness=0.65)
+endplate_l = extrude2d([(1.74, 0.94), (2.36, 1.04), (2.42, 1.46), (1.88, 1.42)], -1.12, -1.07, plane="yz") | mat("paint_cobalt_blue", color=_col_blue, metallic=0.72, roughness=0.26)
+endplate_r = extrude2d([(1.74, 0.94), (2.36, 1.04), (2.42, 1.46), (1.88, 1.42)], 1.07, 1.12, plane="yz") | mat("paint_cobalt_blue", color=_col_blue, metallic=0.72, roughness=0.26)
+wing_pylons = union([mk_bar(0.055, 0.28, 0.56, 10, 0, 0, -0.44, 1.98, 0.98), mk_bar(0.055, 0.28, 0.56, 10, 0, 0, 0.44, 1.98, 0.98)]) | mat("trim_satin", color=_col_trim, metallic=0.35, roughness=0.68)
+
+# --- 9. Cyan Energy Accents, Headlights & Brake Light ---
+cyan_trim = (union([
+  mk_bar(0.026, 0.66, 0.024, 15, 0, -14, -0.46, -1.62, 0.68),
+  mk_bar(0.026, 0.66, 0.024, 15, 0, 14, 0.46, -1.62, 0.68),
+  mk_bar(0.028, 1.54, 0.028, -2, 0, 0, -1.03, 0.02, 0.42),
+  mk_bar(0.028, 1.54, 0.028, -2, 0, 0, 1.03, 0.02, 0.42),
+  mk_bar(0.028, 0.88, 0.024, 0, 0, 0, 0, 1.38, 1.24)
+]) | mat("emissive_cyan", color=_col_cyan, metallic=0.15, roughness=0.12, emissive=_col_cyan))
+
+headlights = (union([
+  mk_bar(0.32, 0.06, 0.042, 0, -8, -16, -0.56, -2.18, 0.40),
+  mk_bar(0.32, 0.06, 0.042, 0, 8, 16, 0.56, -2.18, 0.40)
+]) | mat("headlight_led", color=(0.90, 0.98, 1.0), metallic=0.1, roughness=0.08, emissive=(0.82, 0.96, 1.0)))
+
+brake_bar = box(1.48, 0.07, 0.062, at=(0, 2.20, 0.56)) | mat("brake_light", color=(0.95, 0.1, 0.15), metallic=0.1, roughness=0.14, emissive=_col_red)
+
+# --- 10. Iconic Tamiya Double-Deck Aluminum Guide Rollers ---
+roller_fl_a = mk_roller(-1.32, -2.28, 0.29, 0.19, 0.044)
+roller_fl_b = mk_roller(-1.32, -2.28, 0.50, 0.17, 0.040)
+roller_fl_m = cyl(0.025, 0.36, segs=16, z0=0.23) | move(-1.32, -2.28, 0) | mat("roller_metal", color=_col_metal, metallic=0.95, roughness=0.16)
+roller_fl_c = cyl(0.045, 0.032, segs=18, z0=0.58) | move(-1.32, -2.28, 0) | mat("cyan_anodized", color=(0.05, 0.62, 0.92), metallic=0.88, roughness=0.18)
+
+roller_fr_a = mk_roller(1.32, -2.28, 0.29, 0.19, 0.044)
+roller_fr_b = mk_roller(1.32, -2.28, 0.50, 0.17, 0.040)
+roller_fr_m = cyl(0.025, 0.36, segs=16, z0=0.23) | move(1.32, -2.28, 0) | mat("roller_metal", color=_col_metal, metallic=0.95, roughness=0.16)
+roller_fr_c = cyl(0.045, 0.032, segs=18, z0=0.58) | move(1.32, -2.28, 0) | mat("cyan_anodized", color=(0.05, 0.62, 0.92), metallic=0.88, roughness=0.18)
+
+roller_rl_a = mk_roller(-1.30, 2.26, 0.35, 0.19, 0.044)
+roller_rl_b = mk_roller(-1.30, 2.26, 0.56, 0.17, 0.040)
+roller_rl_m = cyl(0.025, 0.36, segs=16, z0=0.29) | move(-1.30, 2.26, 0) | mat("roller_metal", color=_col_metal, metallic=0.95, roughness=0.16)
+roller_rl_c = cyl(0.045, 0.032, segs=18, z0=0.64) | move(-1.30, 2.26, 0) | mat("cyan_anodized", color=(0.05, 0.62, 0.92), metallic=0.88, roughness=0.18)
+
+roller_rr_a = mk_roller(1.30, 2.26, 0.35, 0.19, 0.044)
+roller_rr_b = mk_roller(1.30, 2.26, 0.56, 0.17, 0.040)
+roller_rr_m = cyl(0.025, 0.36, segs=16, z0=0.29) | move(1.30, 2.26, 0) | mat("roller_metal", color=_col_metal, metallic=0.95, roughness=0.16)
+roller_rr_c = cyl(0.045, 0.032, segs=18, z0=0.64) | move(1.30, 2.26, 0) | mat("cyan_anodized", color=(0.05, 0.62, 0.92), metallic=0.88, roughness=0.18)
+
+# --- 11. 4 Wheels (grounded cleanly at Z = 0, pivot groups for steering & spin) ---
+wheel_fl_t = mk_tire(-0.98, -1.36, 0.36, 0.36, 0.34) | group("wheel_fl", pivot=(-0.98, -1.36, 0.36))
+wheel_fl_r = mk_rim(-0.98, -1.36, 0.36, 0.36, 0.34) | group("wheel_fl", pivot=(-0.98, -1.36, 0.36))
+wheel_fl_g = mk_rimglow(-0.98, -1.36, 0.36, 0.36, 0.34, -1.0) | group("wheel_fl", pivot=(-0.98, -1.36, 0.36))
+wheel_fl_d = mk_disc(-0.98, -1.36, 0.36, 0.36, 0.34, -1.0) | group("wheel_fl", pivot=(-0.98, -1.36, 0.36))
+
+wheel_fr_t = mk_tire(0.98, -1.36, 0.36, 0.36, 0.34) | group("wheel_fr", pivot=(0.98, -1.36, 0.36))
+wheel_fr_r = mk_rim(0.98, -1.36, 0.36, 0.36, 0.34) | group("wheel_fr", pivot=(0.98, -1.36, 0.36))
+wheel_fr_g = mk_rimglow(0.98, -1.36, 0.36, 0.36, 0.34, 1.0) | group("wheel_fr", pivot=(0.98, -1.36, 0.36))
+wheel_fr_d = mk_disc(0.98, -1.36, 0.36, 0.36, 0.34, 1.0) | group("wheel_fr", pivot=(0.98, -1.36, 0.36))
+
+wheel_rl_t = mk_tire(-1.00, 1.38, 0.38, 0.38, 0.38) | group("wheel_rl", pivot=(-1.00, 1.38, 0.38))
+wheel_rl_r = mk_rim(-1.00, 1.38, 0.38, 0.38, 0.38) | group("wheel_rl", pivot=(-1.00, 1.38, 0.38))
+wheel_rl_g = mk_rimglow(-1.00, 1.38, 0.38, 0.38, 0.38, -1.0) | group("wheel_rl", pivot=(-1.00, 1.38, 0.38))
+wheel_rl_d = mk_disc(-1.00, 1.38, 0.38, 0.38, 0.38, -1.0) | group("wheel_rl", pivot=(-1.00, 1.38, 0.38))
+
+wheel_rr_t = mk_tire(1.00, 1.38, 0.38, 0.38, 0.38) | group("wheel_rr", pivot=(1.00, 1.38, 0.38))
+wheel_rr_r = mk_rim(1.00, 1.38, 0.38, 0.38, 0.38) | group("wheel_rr", pivot=(1.00, 1.38, 0.38))
+wheel_rr_g = mk_rimglow(1.00, 1.38, 0.38, 0.38, 0.38, 1.0) | group("wheel_rr", pivot=(1.00, 1.38, 0.38))
+wheel_rr_d = mk_disc(1.00, 1.38, 0.38, 0.38, 0.38, 1.0) | group("wheel_rr", pivot=(1.00, 1.38, 0.38))

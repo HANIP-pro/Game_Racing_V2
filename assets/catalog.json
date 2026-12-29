@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "description": "Manifest tunggal untuk daftar mobil (.glb) dan peta sirkuit. Tambahkan mobil atau map baru di sini lalu muat ulang game — menu, pemilih mobil/map, dan lawan AI akan otomatis diperbarui.",
+  "cars": [
+    {
+      "id": "valkyrie_x",
+      "name": "Valkyrie-X",
+      "tag": "Hypercar Wedge",
+      "model": "./assets/models/valkyrie_x.glb",
+      "accent": "#94f514",
+      "maxSpeedKmh": 355,
+      "nosSpeedKmh": 445,
+      "accelMul": 1.04,
+      "gripMul": 1.03,
+      "nosMul": 1.0,
+      "stats": { "speed": 92, "accel": 94, "handling": 90, "nos": 88 },
+      "exhaustZ": -2.42,
+      "exhaustX": 0.44,
+      "exhaustY": 0.48
+    },
+    {
+      "id": "rosso_veloce",
+      "name": "Rosso-Veloce",
+      "tag": "Aero-Track GT",
+      "model": "./assets/models/rosso_veloce.glb",
+      "accent": "#ff3040",
+      "maxSpeedKmh": 352,
+      "nosSpeedKmh": 442,
+      "accelMul": 1.02,
+      "gripMul": 1.05,
+      "nosMul": 1.02,
+      "stats": { "speed": 90, "accel": 92, "handling": 95, "nos": 90 },
+      "exhaustZ": -2.38,
+      "exhaustX": 0.42,
+      "exhaustY": 0.46
+    },
+    {
+      "id": "apex_09",
+      "name": "Apex-09",
+      "tag": "Cyber Formula 1",
+      "model": "./assets/models/apex_09.glb",
+      "accent": "#dc38ff",
+      "maxSpeedKmh": 348,
+      "nosSpeedKmh": 440,
+      "accelMul": 1.08,
+      "gripMul": 1.12,
+      "nosMul": 0.96,
+      "stats": { "speed": 88, "accel": 98, "handling": 99, "nos": 84 },
+      "exhaustZ": -2.44,
+      "exhaustX": 0.16,
+      "exhaustY": 0.44
+    },
+    {
+      "id": "solaris_lmp",
+      "name": "Solaris-LMP",
+      "tag": "Le Mans Hyper",
+      "model": "./assets/models/solaris_lmp.glb",
+      "accent": "#ff6b0d",
+      "maxSpeedKmh": 360,
+      "nosSpeedKmh": 452,
+      "accelMul": 1.0,
+      "gripMul": 1.0,
+      "nosMul": 1.08,
+      "stats": { "speed": 97, "accel": 89, "handling": 88, "nos": 96 },
+      "exhaustZ": -2.45,
+      "exhaustX": 0.36,
+      "exhaustY": 0.45
+    },
+    {
+      "id": "aerovolt_4wd",
+      "name": "AeroVolt-4WD",
+      "tag": "Mini 4WD Hyper",
+      "model": "./assets/models/aerovolt_4wd.glb",
+      "accent": "#00e0ff",
+      "maxSpeedKmh": 345,
+      "nosSpeedKmh": 448,
+      "accelMul": 1.06,
+      "gripMul": 1.06,
+      "nosMul": 1.12,
+      "stats": { "speed": 87, "accel": 96, "handling": 94, "nos": 100 },
+      "exhaustZ": -2.40,
+      "exhaustX": 0.46,
+      "exhaustY": 0.50
+    }
+  ],
+  "maps": [
+    {
+      "id": "apexia_endurance",
+      "name": "Apexia Endurance",
+      "tag": "30 km • Pantai, Hutan & Gunung",
+      "defaultTime": "sunset",
+      "defaultWeather": "clear",
+      "sprintLabel": "Sprint 6 km"
+    }
+  ]
+}

@@ -10,11 +10,12 @@ import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { createContactAOTexture } from './textures.js';
 import { createCarModel } from './carBuilder.js';
 
-export const CARS = [
+export const DEFAULT_CARS = [
   {
     id: 'valkyrie_x',
     name: 'Valkyrie-X',
     tag: 'Hypercar Wedge',
+    model: './assets/models/valkyrie_x.glb',
     accent: '#94f514',
     maxSpeedKmh: 355,
     nosSpeedKmh: 445,
@@ -30,6 +31,7 @@ export const CARS = [
     id: 'rosso_veloce',
     name: 'Rosso-Veloce',
     tag: 'Aero-Track GT',
+    model: './assets/models/rosso_veloce.glb',
     accent: '#ff3040',
     maxSpeedKmh: 352,
     nosSpeedKmh: 442,
@@ -45,6 +47,7 @@ export const CARS = [
     id: 'apex_09',
     name: 'Apex-09',
     tag: 'Cyber Formula 1',
+    model: './assets/models/apex_09.glb',
     accent: '#dc38ff',
     maxSpeedKmh: 348,
     nosSpeedKmh: 440,
@@ -60,6 +63,7 @@ export const CARS = [
     id: 'solaris_lmp',
     name: 'Solaris-LMP',
     tag: 'Le Mans Hyper',
+    model: './assets/models/solaris_lmp.glb',
     accent: '#ff6b0d',
     maxSpeedKmh: 360,
     nosSpeedKmh: 452,
@@ -75,6 +79,7 @@ export const CARS = [
     id: 'aerovolt_4wd',
     name: 'AeroVolt-4WD',
     tag: 'Mini 4WD Hyper',
+    model: './assets/models/aerovolt_4wd.glb',
     accent: '#00e0ff',
     maxSpeedKmh: 345,
     nosSpeedKmh: 448,
@@ -88,8 +93,37 @@ export const CARS = [
   },
 ];
 
+export let CARS = [...DEFAULT_CARS];
+
 export function getCarMeta(id) {
   return CARS.find((c) => c.id === id) || CARS[0];
+}
+
+export async function loadCarCatalog() {
+  try {
+    const res = await fetch(`./assets/catalog.json?v=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return CARS;
+    const data = await res.json();
+    if (Array.isArray(data.cars) && data.cars.length > 0) {
+      CARS = data.cars.map((c) => ({
+        accent: '#00e0ff',
+        maxSpeedKmh: 350,
+        nosSpeedKmh: 445,
+        accelMul: 1.0,
+        gripMul: 1.0,
+        nosMul: 1.0,
+        stats: { speed: 90, accel: 90, handling: 90, nos: 90 },
+        exhaustZ: -2.40,
+        exhaustX: 0.40,
+        exhaustY: 0.46,
+        ...c,
+        model: c.model || `./assets/models/${c.id}.glb`,
+      }));
+    }
+  } catch {
+    CARS = [...DEFAULT_CARS];
+  }
+  return CARS;
 }
 
 const loader = new GLTFLoader();
@@ -423,8 +457,9 @@ function attachSharedEffects(wrapper, meta, isPlayer) {
 
 export function loadGlbCar(carId, { isPlayer = true } = {}) {
   const meta = getCarMeta(carId);
+  const modelUrl = meta.model || `./assets/models/${meta.id}.glb`;
   return loader
-    .loadAsync(`./assets/models/${meta.id}.glb`)
+    .loadAsync(modelUrl)
     .then((gltf) => {
       const wrapper = new THREE.Group();
       wrapper.name = `Car_${meta.id}`;

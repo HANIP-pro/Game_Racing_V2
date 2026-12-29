@@ -99,14 +99,23 @@ function catmullRom(p0, p1, p2, p3, t) {
   );
 }
 
-export function buildTrackData(samplesPerSeg = 32) {
-  const n = CONTROL_POINTS.length;
+export function buildTrackData(samplesPerSeg = 32, customMap = null) {
+  const pts = (customMap && Array.isArray(customMap.controlPoints) && customMap.controlPoints.length >= 6)
+    ? customMap.controlPoints
+    : CONTROL_POINTS;
+  const activeSectors = (customMap && Array.isArray(customMap.sectors) && customMap.sectors.length >= 1)
+    ? customMap.sectors
+    : SECTORS;
+  const activeLandmarks = (customMap && Array.isArray(customMap.landmarks) && customMap.landmarks.length >= 1)
+    ? customMap.landmarks
+    : LANDMARKS;
+  const n = pts.length;
   const raw = [];
   for (let i = 0; i < n; i++) {
-    const p0 = CONTROL_POINTS[(i - 1 + n) % n];
-    const p1 = CONTROL_POINTS[i];
-    const p2 = CONTROL_POINTS[(i + 1) % n];
-    const p3 = CONTROL_POINTS[(i + 2) % n];
+    const p0 = pts[(i - 1 + n) % n];
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % n];
+    const p3 = pts[(i + 2) % n];
     for (let j = 0; j < samplesPerSeg; j++) {
       const t = j / samplesPerSeg;
       raw.push({
@@ -250,8 +259,8 @@ export function buildTrackData(samplesPerSeg = 32) {
     };
   }
 
-  const sectors = SECTORS.map((s) => {
-    const i0 = s.startPt * samplesPerSeg;
+  const sectors = activeSectors.map((s) => {
+    const i0 = Math.min(M - 1, s.startPt * samplesPerSeg);
     const i1 = Math.min(M, s.endPt * samplesPerSeg);
     return {
       ...s,
@@ -486,7 +495,7 @@ export function buildTrackData(samplesPerSeg = 32) {
     samplesPerSeg,
     count: M,
     sectors,
-    landmarks: LANDMARKS.map((lm) => ({ ...lm, sampleIndex: lm.pt * samplesPerSeg })),
+    landmarks: activeLandmarks.map((lm) => ({ ...lm, sampleIndex: Math.min(M - 1, lm.pt * samplesPerSeg) })),
     totalMeters: phys.totalMeters,
     totalKm: phys.totalMeters / 1000,
     totalTime: phys.totalTime,

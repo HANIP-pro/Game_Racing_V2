@@ -133,16 +133,65 @@ export function createParticleSystem(scene) {
   rainLines.visible = false;
   scene.add(rainLines);
 
-  let rainEnabled = false;
+  // Toggleable 3D drifting Snowflakes following camera
+  const SNOW_COUNT = 850;
+  const snowPos = new Float32Array(SNOW_COUNT * 3);
+  const snowOffsets = new Float32Array(SNOW_COUNT * 3);
+  const snowPhase = new Float32Array(SNOW_COUNT);
+  for (let i = 0; i < SNOW_COUNT; i++) {
+    snowOffsets[i * 3] = (Math.random() - 0.5) * 95;
+    snowOffsets[i * 3 + 1] = Math.random() * 48;
+    snowOffsets[i * 3 + 2] = (Math.random() - 0.5) * 95;
+    snowPhase[i] = Math.random() * Math.PI * 2;
+  }
+  const snowGeo = new THREE.BufferGeometry();
+  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+  const snowMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uOpacity: { value: 0.88 } },
+    vertexShader: `
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(180.0 / max(1.0, -mv.z), 2.0, 9.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uOpacity;
+      void main() {
+        float d = length(gl_PointCoord - vec2(0.5));
+        if (d > 0.5) discard;
+        float a = smoothstep(0.5, 0.08, d) * uOpacity;
+        gl_FragColor = vec4(0.95, 0.98, 1.0, a);
+      }
+    `,
+  });
+  const snowPoints = new THREE.Points(snowGeo, snowMat);
+  snowPoints.frustumCulled = false;
+  snowPoints.visible = false;
+  scene.add(snowPoints);
+
+  let weather = 'clear'; // 'clear' | 'rain' | 'snow' | 'fog'
+  let snowClock = 0;
   let emitAccum = 0;
 
+  function setWeather(next) {
+    weather = ['clear', 'rain', 'snow', 'fog'].includes(next) ? next : 'clear';
+    rainLines.visible = weather === 'rain';
+    snowPoints.visible = weather === 'snow';
+  }
+
   return {
+    setWeather,
+    getWeather() {
+      return weather;
+    },
     setRain(enabled) {
-      rainEnabled = Boolean(enabled);
-      rainLines.visible = rainEnabled;
+      setWeather(enabled ? 'rain' : 'clear');
     },
     isRain() {
-      return rainEnabled;
+      return weather === 'rain';
     },
     emitSparks(x, y, z, nx, nz, count = 14) {
       for (let i = 0; i < count; i++) {
@@ -168,8 +217,8 @@ export function createParticleSystem(scene) {
 
       const slipAmount = Math.abs(carState.steer) * Math.min(1, speedAbs / 35) + (carState.braking && speedAbs > 18 ? 0.85 : 0);
       const offTrack = carState.onGrass && speedAbs > 8;
-      const wetRoad = (rainEnabled || carState.biome === 'coast') && speedAbs > 28;
-      const snowSpray = carState.biome === 'mountain' && carState.y > 280 && speedAbs > 26;
+      const wetRoad = (weather === 'rain' || carState.biome === 'coast') && speedAbs > 28;
+      const snowSpray = (weather === 'snow' || (carState.biome === 'mountain' && carState.y > 280)) && speedAbs > 24;
 
       emitAccum += dt * (slipAmount > 0.28 || offTrack || wetRoad || snowSpray ? 45 : 0);
       while (emitAccum >= 1) {
@@ -227,7 +276,7 @@ export function createParticleSystem(scene) {
       smoke.update(dt, -0.8, 1.4);
       sparks.update(dt, 14.0, 0.5);
 
-      if (rainEnabled) {
+      if (weather === 'rain') {
         const cx = camera.position.x;
         const cy = camera.position.y;
         const cz = camera.position.z;
@@ -247,6 +296,25 @@ export function createParticleSystem(scene) {
           rainPos[p + 3] = x + streakX * 0.4; rainPos[p + 4] = y - streakY; rainPos[p + 5] = z + streakZ * 0.4;
         }
         rainGeo.attributes.position.needsUpdate = true;
+      }
+
+      if (weather === 'snow') {
+        snowClock += dt;
+        const cx = camera.position.x;
+        const cy = camera.position.y;
+        const cz = camera.position.z;
+        const fall = 6.8 * dt;
+        for (let i = 0; i < SNOW_COUNT; i++) {
+          let sy = snowOffsets[i * 3 + 1] - fall;
+          if (sy < -4) sy = 44;
+          snowOffsets[i * 3 + 1] = sy;
+          const p = i * 3;
+          const sway = Math.sin(snowClock * 1.6 + snowPhase[i]) * 1.8;
+          snowPos[p] = cx + snowOffsets[i * 3] + sway;
+          snowPos[p + 1] = cy - 10 + sy;
+          snowPos[p + 2] = cz + snowOffsets[i * 3 + 2] + Math.cos(snowClock * 1.2 + snowPhase[i]) * 1.4;
+        }
+        snowGeo.attributes.position.needsUpdate = true;
       }
     },
   };

@@ -85,19 +85,71 @@ function createBoardTexture(text) {
 }
 
 // =============================================================================
-// 1. Procedural Golden-Hour Atmospheric Scattering Sky + Layered FBM Clouds
+// 1. Procedural Dynamic Atmospheric Scattering Sky + Stars + FBM Clouds
 // =============================================================================
 const SUN_DIR = new THREE.Vector3(-0.66, 0.24, 0.71).normalize();
 
-function buildSkyDome(timeUniform) {
+const TIME_PRESETS = {
+  morning: {
+    sunDir: new THREE.Vector3(0.76, 0.26, 0.59).normalize(),
+    zenith: 0x1d4f8c, midSky: 0x6ea4d6, horizon: 0xf7cbb0,
+    sunColor: 0xffe4b8, sunInt: 2.35, sunGlow: 0xffd09a,
+    hemiSky: 0xcbe4ff, hemiGround: 0x5c5b49, hemiInt: 1.05,
+    fillColor: 0x99c6ff, fillInt: 0.72,
+    cloudShadow: 0x62708a, cloudRim: 0xfff0dc,
+    fogColor: 0xe6cbb8, fogDensity: 0.00032, nightMix: 0.0,
+    exposure: 1.08,
+  },
+  noon: {
+    sunDir: new THREE.Vector3(0.24, 0.86, 0.44).normalize(),
+    zenith: 0x1452a3, midSky: 0x5ca4e8, horizon: 0xcbe6fb,
+    sunColor: 0xffffff, sunInt: 2.85, sunGlow: 0xfff6dc,
+    hemiSky: 0xdff1ff, hemiGround: 0x6e6a55, hemiInt: 1.25,
+    fillColor: 0xb7d8ff, fillInt: 0.85,
+    cloudShadow: 0x8ea4be, cloudRim: 0xffffff,
+    fogColor: 0xc4ddf0, fogDensity: 0.00017, nightMix: 0.0,
+    exposure: 1.06,
+  },
+  sunset: {
+    sunDir: new THREE.Vector3(-0.66, 0.24, 0.71).normalize(),
+    zenith: 0x173875, midSky: 0x528ac7, horizon: 0xf5ab70,
+    sunColor: 0xffdca6, sunInt: 2.55, sunGlow: 0xffa352,
+    hemiSky: 0xaad6ff, hemiGround: 0x5c5342, hemiInt: 1.05,
+    fillColor: 0x88b8ff, fillInt: 0.72,
+    cloudShadow: 0x5c6685, cloudRim: 0xffe0bd,
+    fogColor: 0xd8a882, fogDensity: 0.00024, nightMix: 0.0,
+    exposure: 1.06,
+  },
+  night: {
+    sunDir: new THREE.Vector3(-0.48, 0.42, -0.76).normalize(),
+    zenith: 0x050c1f, midSky: 0x0f2247, horizon: 0x243e66,
+    sunColor: 0xbcd8ff, sunInt: 1.32, sunGlow: 0x8cc0ff,
+    hemiSky: 0x4b74b5, hemiGround: 0x1f2d45, hemiInt: 1.18,
+    fillColor: 0x4672b0, fillInt: 0.85,
+    cloudShadow: 0x14223d, cloudRim: 0x486d9e,
+    fogColor: 0x1a2e4d, fogDensity: 0.00028, nightMix: 1.0,
+    exposure: 1.34,
+  },
+};
+
+function buildSkyDome(timeUniform, envUniforms = null) {
   const skyGeo = new THREE.SphereGeometry(14500, 40, 24);
+  const uniforms = envUniforms || {
+    uTime: timeUniform,
+    uSunDir: { value: SUN_DIR.clone() },
+    uZenith: { value: new THREE.Color(TIME_PRESETS.sunset.zenith) },
+    uMidSky: { value: new THREE.Color(TIME_PRESETS.sunset.midSky) },
+    uHorizon: { value: new THREE.Color(TIME_PRESETS.sunset.horizon) },
+    uSunGlow: { value: new THREE.Color(TIME_PRESETS.sunset.sunGlow) },
+    uCloudShadow: { value: new THREE.Color(TIME_PRESETS.sunset.cloudShadow) },
+    uCloudRim: { value: new THREE.Color(TIME_PRESETS.sunset.cloudRim) },
+    uNightMix: { value: 0.0 },
+    uOvercast: { value: 0.0 },
+  };
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: {
-      uTime: timeUniform,
-      uSunDir: { value: SUN_DIR },
-    },
+    uniforms,
     vertexShader: `
       varying vec3 vDir;
       void main() {
@@ -109,6 +161,14 @@ function buildSkyDome(timeUniform) {
     fragmentShader: `
       uniform float uTime;
       uniform vec3 uSunDir;
+      uniform vec3 uZenith;
+      uniform vec3 uMidSky;
+      uniform vec3 uHorizon;
+      uniform vec3 uSunGlow;
+      uniform vec3 uCloudShadow;
+      uniform vec3 uCloudRim;
+      uniform float uNightMix;
+      uniform float uOvercast;
       varying vec3 vDir;
 
       float hash(vec2 p) {
@@ -138,31 +198,40 @@ function buildSkyDome(timeUniform) {
         vec3 d = normalize(vDir);
         float h = clamp(d.y, 0.0, 1.0);
 
-        // Golden-hour Rayleigh/Mie gradient (deep twilight zenith -> warm amber horizon)
-        vec3 zenith = vec3(0.09, 0.22, 0.46);
-        vec3 midSky = vec3(0.32, 0.54, 0.78);
-        vec3 horizon = vec3(0.96, 0.67, 0.44);
-        vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.24, h));
-        col = mix(col, zenith, smoothstep(0.18, 0.82, h));
+        vec3 col = mix(uHorizon, uMidSky, smoothstep(0.0, 0.24, h));
+        col = mix(col, uZenith, smoothstep(0.18, 0.82, h));
 
-        // Sun Mie scattering glow & solar disc
+        // Sun / Moon Mie scattering glow & disc (dimmed during heavy overcast/fog)
+        float vis = 1.0 - uOvercast * 0.72;
         float sunAmt = max(dot(d, uSunDir), 0.0);
-        col += vec3(1.0, 0.64, 0.32) * pow(sunAmt, 10.0) * 0.48;
-        col += vec3(1.0, 0.86, 0.58) * pow(sunAmt, 42.0) * 0.65;
-        col += vec3(1.0, 0.96, 0.88) * pow(sunAmt, 480.0) * 1.9;
+        col += uSunGlow * pow(sunAmt, 10.0) * (0.48 * (1.0 - 0.55 * uNightMix)) * vis;
+        col += mix(vec3(1.0, 0.90, 0.68), vec3(0.76, 0.88, 1.0), uNightMix) * pow(sunAmt, 42.0) * 0.62 * vis;
+        col += mix(vec3(1.0, 0.96, 0.88), vec3(0.88, 0.94, 1.0), uNightMix) * pow(sunAmt, mix(480.0, 820.0, uNightMix)) * 1.9 * vis;
+
+        // Subtle procedural twinkling stars at night
+        if (uNightMix > 0.05 && d.y > 0.06) {
+          vec2 sg = floor(d.xz / (d.y + 0.35) * 180.0);
+          float sh = hash(sg);
+          if (sh > 0.992) {
+            float tw = 0.65 + 0.35 * sin(uTime * 3.0 + sh * 900.0);
+            col += vec3(0.88, 0.94, 1.0) * tw * uNightMix * smoothstep(0.06, 0.28, d.y) * (1.0 - uOvercast * 0.85);
+          }
+        }
 
         // Layered billowy FBM clouds drifting gently in wind
         if (d.y > 0.025) {
           vec2 cuv = d.xz / (d.y + 0.16) * 1.35;
           float c1 = fbm(cuv + vec2(uTime * 0.006, uTime * 0.003));
           float c2 = fbm(cuv * 2.1 - vec2(uTime * 0.004, 0.0));
-          float density = smoothstep(0.46, 0.78, c1 * 0.72 + c2 * 0.36);
+          float density = smoothstep(mix(0.46, 0.24, uOvercast), 0.78, c1 * 0.72 + c2 * 0.36);
           float horizonFade = smoothstep(0.025, 0.18, d.y);
-          vec3 cloudShadow = vec3(0.36, 0.40, 0.52);
-          vec3 cloudRim = mix(vec3(1.0, 0.88, 0.74), vec3(1.0, 0.64, 0.36), pow(sunAmt, 3.0));
-          vec3 cloudCol = mix(cloudShadow, cloudRim, smoothstep(0.35, 0.85, c2 + sunAmt * 0.35));
-          col = mix(col, cloudCol, density * horizonFade * 0.76);
+          vec3 cloudCol = mix(uCloudShadow, uCloudRim, smoothstep(0.35, 0.85, c2 + sunAmt * 0.35));
+          col = mix(col, cloudCol, density * horizonFade * mix(0.76, 0.92, uOvercast));
         }
+
+        // Weather overcast haze tint
+        vec3 hazeCol = mix(uHorizon, vec3(0.70, 0.75, 0.82), 0.55 * (1.0 - uNightMix));
+        col = mix(col, hazeCol, uOvercast * 0.42);
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -632,8 +701,21 @@ export function buildCircuitWorld(scene, renderer, track) {
   const b = track.bounds;
   const evalTerrain = createHeightField(track);
 
-  // 1. HDRI-style Golden Hour Sky + Layered Billowy Clouds + PMREM Env Map!
-  const skyDome = buildSkyDome(timeUniform);
+  // 1. Dynamic Atmospheric Sky + Layered Billowy Clouds + PMREM Env Map!
+  const skyUniforms = {
+    uTime: timeUniform,
+    uSunDir: { value: SUN_DIR.clone() },
+    uZenith: { value: new THREE.Color(TIME_PRESETS.sunset.zenith) },
+    uMidSky: { value: new THREE.Color(TIME_PRESETS.sunset.midSky) },
+    uHorizon: { value: new THREE.Color(TIME_PRESETS.sunset.horizon) },
+    uSunGlow: { value: new THREE.Color(TIME_PRESETS.sunset.sunGlow) },
+    uCloudShadow: { value: new THREE.Color(TIME_PRESETS.sunset.cloudShadow) },
+    uCloudRim: { value: new THREE.Color(TIME_PRESETS.sunset.cloudRim) },
+    uNightMix: { value: 0.0 },
+    uOvercast: { value: 0.0 },
+  };
+  const activeSunDir = SUN_DIR.clone();
+  const skyDome = buildSkyDome(timeUniform, skyUniforms);
   world.add(skyDome);
 
   try {
@@ -1461,6 +1543,44 @@ export function buildCircuitWorld(scene, renderer, track) {
     palmCount: palmsPlaced,
     rockCount: rocksPlaced,
     grandstandCount: standZones.length,
+    setEnvironment(timeOfDay = 'sunset', weather = 'clear', fogObj = null) {
+      const tp = TIME_PRESETS[timeOfDay] || TIME_PRESETS.sunset;
+      activeSunDir.copy(tp.sunDir);
+      skyUniforms.uSunDir.value.copy(tp.sunDir);
+      skyUniforms.uZenith.value.setHex(tp.zenith);
+      skyUniforms.uMidSky.value.setHex(tp.midSky);
+      skyUniforms.uHorizon.value.setHex(tp.horizon);
+      skyUniforms.uSunGlow.value.setHex(tp.sunGlow);
+      skyUniforms.uCloudShadow.value.setHex(tp.cloudShadow);
+      skyUniforms.uCloudRim.value.setHex(tp.cloudRim);
+      skyUniforms.uNightMix.value = tp.nightMix;
+
+      const isRain = weather === 'rain';
+      const isSnow = weather === 'snow';
+      const isFog = weather === 'fog';
+      skyUniforms.uOvercast.value = isFog ? 0.92 : isRain ? 0.72 : isSnow ? 0.65 : 0.0;
+
+      const sunDim = isFog ? 0.35 : isRain ? 0.48 : isSnow ? 0.62 : 1.0;
+      sun.color.setHex(tp.sunColor);
+      sun.intensity = tp.sunInt * sunDim;
+      hemi.color.setHex(tp.hemiSky);
+      hemi.groundColor.setHex(tp.hemiGround);
+      hemi.intensity = tp.hemiInt * (isFog ? 0.92 : isRain ? 0.78 : isSnow ? 1.05 : 1.0);
+      fillLight.color.setHex(tp.fillColor);
+      fillLight.intensity = tp.fillInt;
+      renderer.toneMappingExposure = tp.exposure * (isRain ? 0.92 : isFog ? 0.96 : 1.0);
+
+      const fogCol = new THREE.Color(tp.fogColor);
+      if (isFog) fogCol.lerp(new THREE.Color(tp.nightMix > 0.5 ? 0x243145 : 0xcbd5e1), 0.72);
+      else if (isSnow) fogCol.lerp(new THREE.Color(tp.nightMix > 0.5 ? 0x2a3b55 : 0xe2e8f0), 0.65);
+      else if (isRain) fogCol.lerp(new THREE.Color(tp.nightMix > 0.5 ? 0x101c2e : 0x7b8ea6), 0.55);
+
+      scene.background = fogCol.clone();
+      if (fogObj) {
+        fogObj.color.copy(fogCol);
+        fogObj.density = isFog ? 0.0042 : isSnow ? 0.0016 : isRain ? 0.0011 : tp.fogDensity;
+      }
+    },
     update(dt, carPos) {
       timeUniform.value += dt;
       // Gentle bobbing motion for coastal sailboats
@@ -1474,7 +1594,7 @@ export function buildCircuitWorld(scene, renderer, track) {
         const sx = Math.round(carPos.x / snap) * snap;
         const sz = Math.round(carPos.z / snap) * snap;
         sun.target.position.set(sx, carPos.y, sz);
-        sun.position.set(sx + SUN_DIR.x * 360, carPos.y + SUN_DIR.y * 360 + 140, sz + SUN_DIR.z * 360);
+        sun.position.set(sx + activeSunDir.x * 360, carPos.y + activeSunDir.y * 360 + 140, sz + activeSunDir.z * 360);
       }
     },
     dispose() {

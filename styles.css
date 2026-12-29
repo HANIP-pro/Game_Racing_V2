@@ -370,6 +370,49 @@ body {
   font-weight: 600;
 }
 
+.gear-cluster {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.trans-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  letter-spacing: 0.05em;
+}
+
+.trans-tag.manual {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.shift-hint {
+  font-size: 10px;
+  font-weight: 900;
+  color: #facc15;
+  animation: pulseShift 0.35s ease-in-out infinite alternate;
+}
+
+@keyframes pulseShift {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+
+.touch-gear {
+  width: 44px;
+  height: 52px;
+  font-size: 12px;
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fde68a;
+}
+
 #hud-gear {
   font-size: 19px;
   font-weight: 900;
@@ -784,11 +827,29 @@ body {
 .pill-group {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
 }
 
-#weather-pills {
+.pill-group.one-col {
+  grid-template-columns: 1fr;
+}
+
+.pill-group.two-col {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pill-group.four-col {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.setup-panel {
+  gap: 7px;
+  padding: 10px 12px;
+}
+
+.setup-panel .pill {
+  padding: 5px 6px;
+  font-size: 11px;
 }
 
 .pill {
@@ -1188,6 +1249,30 @@ kbd {
   .bottom-row {
     justify-content: flex-end;
     margin-bottom: 72px;
+  }
+
+  .touch-btn {
+    width: 44px;
+    height: 48px;
+    font-size: 14px;
+  }
+
+  .touch-gear {
+    width: 38px;
+    height: 48px;
+    font-size: 11px;
+  }
+
+  .touch-pedal {
+    width: 48px;
+    height: 52px;
+    font-size: 11px;
+  }
+
+  .touch-nos {
+    width: 44px;
+    height: 52px;
+    font-size: 11px;
   }
 
   .touch-controls {

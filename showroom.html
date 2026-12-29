@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>Showroom 3D — 5 Mobil Racing Futuristik</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #07090f;
+      --panel: rgba(13, 17, 27, 0.78);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #eef2ff;
+      --muted: #94a3b8;
+      --accent: #00e0ff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #161d2f 0%, var(--bg) 72%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    #canvas-host {
+      position: fixed;
+      inset: 0;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .topbar {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      left: max(14px, env(safe-area-inset-left));
+      right: max(14px, env(safe-area-inset-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .brand {
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 16px;
+      pointer-events: auto;
+      max-width: min(360px, 68vw);
+    }
+    .brand h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .brand p {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .stats {
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 12px;
+      color: var(--muted);
+      pointer-events: auto;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .stats strong { color: var(--text); font-weight: 600; }
+
+    .dock {
+      position: fixed;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(94vw, 920px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 10;
+    }
+    .cars {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px;
+    }
+    .car-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+    .car-btn:hover { background: rgba(255, 255, 255, 0.08); transform: translateY(-1px); }
+    .car-btn[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: rgba(255, 255, 255, 0.11);
+      box-shadow: 0 0 0 1px var(--accent) inset;
+    }
+    .car-btn .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .car-btn .name {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .car-btn .tag {
+      display: block;
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+    .ctl {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .ctl[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: rgba(0, 224, 255, 0.16);
+    }
+
+    #status-pill {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(10, 14, 24, 0.92);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 12px 20px;
+      border-radius: 999px;
+      font-size: 13px;
+      z-index: 20;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    #status-pill.hidden { opacity: 0; }
+
+    .fallback {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      background: var(--bg);
+      color: var(--text);
+      z-index: 30;
+    }
+    .fallback.show { display: flex; }
+
+    @media (max-width: 680px) {
+      .cars {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        padding: 6px;
+      }
+      .car-btn { padding: 7px 8px; }
+      .brand h1 { font-size: 14px; }
+      .stats { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-host" role="img" aria-label="Showroom 3D interaktif untuk 5 mobil racing futuristik"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <h1 id="car-title">AeroVolt-4WD</h1>
+      <p id="car-sub">Tamiya Mini 4WD Hyper-Racer • Watertight GLB</p>
+    </div>
+    <div class="stats" id="car-stats">
+      <strong>GLB:</strong> <span id="stat-file">aerovolt_4wd.glb</span><br />
+      <strong>Mesh / Tris:</strong> <span id="stat-geo">—</span>
+    </div>
+  </header>
+
+  <div id="status-pill">Memuat model 3D...</div>
+
+  <div class="dock">
+    <div class="controls" aria-label="Kontrol preview 3D">
+      <button class="ctl" id="btn-spin" type="button" aria-pressed="true">Putar Roda</button>
+      <button class="ctl" id="btn-steer" type="button" aria-pressed="false">Test Belok</button>
+      <button class="ctl" id="btn-brake" type="button" aria-pressed="false">Lampu Rem</button>
+      <button class="ctl" id="btn-orbit" type="button" aria-pressed="true">Auto Orbit</button>
+      <button class="ctl" id="btn-reset" type="button">Reset Kamera</button>
+      <a class="ctl" id="btn-download" href="./assets/models/aerovolt_4wd.glb" download style="text-decoration:none;">Unduh GLB</a>
+    </div>
+    <nav class="cars" id="car-list" aria-label="Pilih mobil racing 3D"></nav>
+  </div>
+
+  <div class="fallback" id="webgl-fallback">
+    <div>
+      <h2>WebGL Tidak Tersedia</h2>
+      <p style="margin-top:8px;color:#94a3b8;">Browser tidak dapat menginisialisasi WebGL, namun ke-5 file <code>.glb</code> tetap siap diunduh dari folder <code>assets/models/</code>.</p>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/GLTFLoader.js';
+    import { RoomEnvironment } from 'three/addons/RoomEnvironment.js';
+
+    const CARS = [
+      { id: 'aerovolt_4wd', name: 'AeroVolt-4WD', tag: 'Tamiya Mini 4WD', sub: 'Tamiya Mini 4WD Hyper-Racer • Guide Rollers + Dual Wing', accent: '#00e0ff' },
+      { id: 'valkyrie_x', name: 'Valkyrie-X', tag: 'Lamborghini', sub: 'Stealth Wedge Hypercar • Y-LED + Split Twin Wing', accent: '#94f514' },
+      { id: 'rosso_veloce', name: 'Rosso-Veloce', tag: 'Ferrari', sub: 'Aero-Track Hypercar • S-Duct + Swan-Neck Wing', accent: '#ff3040' },
+      { id: 'apex_09', name: 'Apex-09', tag: 'Formula 1', sub: 'Open-Wheel Cyber F1 • Needle Nose + Bi-Plane Wing', accent: '#dc38ff' },
+      { id: 'solaris_lmp', name: 'Solaris-LMP', tag: 'Le Mans Hyper', sub: 'Endurance Prototype • Lightbar + Turbine Wheels', accent: '#ff6b0d' },
+    ];
+
+    const host = document.getElementById('canvas-host');
+    const statusPill = document.getElementById('status-pill');
+    const carTitle = document.getElementById('car-title');
+    const carSub = document.getElementById('car-sub');
+    const statFile = document.getElementById('stat-file');
+    const statGeo = document.getElementById('stat-geo');
+    const btnDownload = document.getElementById('btn-download');
+    const carListEl = document.getElementById('car-list');
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    } catch {
+      document.getElementById('webgl-fallback').classList.add('show');
+      statusPill.classList.add('hidden');
+      throw new Error('WebGL unavailable');
+    }
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.98;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070a12);
+    scene.fog = new THREE.FogExp2(0x070a12, 0.045);
+
+    // Add bright overhead studio softbox strips into environment for authentic clearcoat & Fresnel glass reflections
+    const envScene = new RoomEnvironment();
+    const stripGeo = new THREE.PlaneGeometry(10, 1.4);
+    const stripMat = new THREE.MeshBasicMaterial({ color: 0xb8c6d8, side: THREE.DoubleSide });
+    const strip1 = new THREE.Mesh(stripGeo, stripMat);
+    strip1.position.set(0, 6.2, 2.2);
+    strip1.rotation.x = Math.PI / 2;
+    envScene.add(strip1);
+    const strip2 = new THREE.Mesh(stripGeo, stripMat);
+    strip2.position.set(0, 6.2, -2.4);
+    strip2.rotation.x = Math.PI / 2;
+    envScene.add(strip2);
+    const skyFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 2.6),
+      new THREE.MeshBasicMaterial({ color: 0x9ab8d8, side: THREE.DoubleSide })
+    );
+    skyFill.position.set(-5.8, 3.8, 0);
+    skyFill.rotation.y = Math.PI / 2;
+    envScene.add(skyFill);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(envScene, 0.035).texture;
+
+    const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 100);
+    const defaultCamPos = new THREE.Vector3(4.8, 2.35, 5.2);
+    const defaultTarget = new THREE.Vector3(0, 0.55, 0);
+    camera.position.copy(defaultCamPos);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(defaultTarget);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 2.6;
+    controls.maxDistance = 12;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.7;
+    controls.update();
+
+    // Studio Lighting Rig
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0b0f19, 0.55);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.65);
+    keyLight.position.set(5, 8, 6);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 25;
+    keyLight.shadow.camera.left = -4.5;
+    keyLight.shadow.camera.right = 4.5;
+    keyLight.shadow.camera.top = 4.5;
+    keyLight.shadow.camera.bottom = -4.5;
+    keyLight.shadow.bias = -0.0004;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x00e0ff, 1.35);
+    rimLight.position.set(-5, 3.2, -5.5);
+    scene.add(rimLight);
+
+    const underGlow = new THREE.PointLight(0x00e0ff, 0.65, 6.5);
+    underGlow.position.set(0, 0.22, 0);
+    scene.add(underGlow);
+
+    // Glossy obsidian turntable floor + subtle ring
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(14, 64),
+      new THREE.MeshStandardMaterial({ color: 0x090c14, metalness: 0.55, roughness: 0.24 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const ringGeo = new THREE.RingGeometry(2.85, 2.91, 96);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x00e0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.75 });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.005;
+    scene.add(ring);
+
+    const grid = new THREE.GridHelper(18, 18, 0x22304a, 0x131a29);
+    grid.position.y = 0.002;
+    scene.add(grid);
+
+    // State & Loader
+    const loader = new GLTFLoader();
+    const cache = new Map();
+    let currentCar = null;
+    let activeMeta = CARS[0];
+    let wheelMeshes = [];
+    let frontPivots = [];
+    let brakeMats = [];
+    let state = { spin: true, steer: false, brake: false, orbit: true };
+
+    function setAccent(hex) {
+      document.documentElement.style.setProperty('--accent', hex);
+      rimLight.color.set(hex);
+      underGlow.color.set(hex);
+      ringMat.color.set(hex);
+    }
+
+    function upgradeMaterialPBR(mesh) {
+      const src = mesh.material;
+      if (!src || !src.name) return src;
+      const n = src.name.toLowerCase();
+
+      // 1) Automotive Clearcoat Paint (MeshPhysicalMaterial)
+      if (n.startsWith('paint_')) {
+        const isLight = n.includes('white') || n.includes('silver');
+        return new THREE.MeshPhysicalMaterial({
+          name: src.name,
+          color: src.color.clone(),
+          metalness: isLight ? 0.56 : 0.68,
+          roughness: 0.28,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.065,
+          reflectivity: 1.0,
+          envMapIntensity: 0.95,
+        });
+      }
+
+      // 2) Physical Fresnel Glass Shader (reveals cockpit interior with sky/light reflection)
+      if (n.includes('glass')) {
+        const glass = new THREE.MeshPhysicalMaterial({
+          name: src.name,
+          color: src.color.clone(),
+          metalness: 0.18,
+          roughness: 0.04,
+          ior: 1.52,
+          reflectivity: 0.96,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+          side: THREE.FrontSide,
+          envMapIntensity: 2.6,
+        });
+        mesh.castShadow = false;
+        mesh.renderOrder = 4;
+        return glass;
+      }
+
+      // 3) Tire Matte Rubber (roughness 0.85 - 0.95)
+      if (n.includes('tire')) {
+        return new THREE.MeshStandardMaterial({
+          name: src.name,
+          color: src.color.clone(),
+          metalness: 0.04,
+          roughness: 0.91,
+          envMapIntensity: 0.45,
+        });
+      }
+
+      // 4) Reflective Metallic Rims, Exhaust & Rollers
+      if (n.includes('rim') || n.includes('bronze') || n.includes('exhaust') || n.includes('roller') || n.includes('anodized') || n.includes('disc')) {
+        return new THREE.MeshPhysicalMaterial({
+          name: src.name,
+          color: src.color.clone(),
+          metalness: 0.95,
+          roughness: n.includes('disc') ? 0.28 : 0.15,
+          clearcoat: 0.35,
+          clearcoatRoughness: 0.14,
+          envMapIntensity: 1.55,
+        });
+      }
+
+      // 5) Satin / Matte Black Bumper Trim, Diffuser, Splitter & Panel Gaps (roughness 0.6 - 0.8)
+      if (n.includes('trim_') || n.includes('panel_gap')) {
+        const isGap = n.includes('panel_gap') || n.includes('matte');
+        return new THREE.MeshStandardMaterial({
+          name: src.name,
+          color: src.color.clone(),
+          metalness: isGap ? 0.08 : 0.24,
+          roughness: isGap ? 0.78 : 0.66,
+          envMapIntensity: 0.65,
+        });
+      }
+
+      // 6) Interior Alcantara / Dashboard / Seats (soft matte)
+      if (n.includes('interior_')) {
+        return new THREE.MeshStandardMaterial({
+          name: src.name,
+          color: src.color.clone(),
+          metalness: n.includes('dash') ? 0.12 : 0.04,
+          roughness: n.includes('dash') ? 0.68 : 0.86,
+          envMapIntensity: 0.55,
+        });
+      }
+
+      // 7) Brake / Rain / Emissive LEDs (boost slightly for crisp glow)
+      if (n.includes('headlight') || n.includes('blade_drl') || n.includes('emissive_') || n.includes('brake') || n.includes('rain')) {
+        src.emissiveIntensity = n.includes('brake') || n.includes('rain') ? 0.9 : 1.75;
+        return src;
+      }
+
+      return src;
+    }
+
+    function bindCarNodes(root) {
+      wheelMeshes = [];
+      frontPivots = [];
+      brakeMats = [];
+      let meshCount = 0;
+      let triCount = 0;
+
+      root.traverse((obj) => {
+        if (obj.name === 'wheel_fl' || obj.name === 'wheel_fr') {
+          frontPivots.push(obj);
+        }
+        if (obj.name.startsWith('wheel_')) {
+          wheelMeshes.push(obj);
+        }
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          obj.material = upgradeMaterialPBR(obj);
+          meshCount += 1;
+          const idx = obj.geometry.index;
+          triCount += idx ? idx.count / 3 : obj.geometry.attributes.position.count / 3;
+          const mat = obj.material;
+          if (mat && mat.name && (mat.name.includes('brake') || mat.name.includes('rain'))) {
+            brakeMats.push(mat);
+          }
+        }
+      });
+      return { meshCount, triCount: Math.round(triCount) };
+    }
+
+    async function selectCar(id) {
+      const meta = CARS.find((c) => c.id === id) || CARS[0];
+      activeMeta = meta;
+      setAccent(meta.accent);
+      carTitle.textContent = meta.name;
+      carSub.textContent = meta.sub;
+      statFile.textContent = `${meta.id}.glb`;
+      btnDownload.href = `./assets/models/${meta.id}.glb`;
+
+      for (const b of carListEl.querySelectorAll('.car-btn')) {
+        b.setAttribute('aria-pressed', String(b.dataset.id === meta.id));
+      }
+
+      if (currentCar) scene.remove(currentCar);
+      statusPill.textContent = `Memuat ${meta.name}...`;
+      statusPill.classList.remove('hidden');
+
+      try {
+        let entry = cache.get(meta.id);
+        if (!entry) {
+          const gltf = await loader.loadAsync(`./assets/models/${meta.id}.glb`);
+          const root = gltf.scene;
+          // Normalize grounded contact precisely at y=0
+          const box = new THREE.Box3().setFromObject(root);
+          root.position.y = -box.min.y;
+          entry = { root, stats: bindCarNodes(root) };
+          cache.set(meta.id, entry);
+        } else {
+          bindCarNodes(entry.root);
+        }
+        currentCar = entry.root;
+        scene.add(currentCar);
+        statGeo.textContent = `${entry.stats.meshCount} mesh • ${entry.stats.triCount.toLocaleString()} tris`;
+        statusPill.classList.add('hidden');
+      } catch (err) {
+        console.error(err);
+        statusPill.textContent = `Gagal memuat ${meta.id}.glb`;
+      }
+    }
+
+    // Build selector buttons
+    for (const c of CARS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'car-btn';
+      btn.dataset.id = c.id;
+      btn.setAttribute('aria-pressed', 'false');
+      btn.innerHTML = `<span class="name"><span class="dot" style="background:${c.accent}"></span>${c.name}</span><span class="tag">${c.tag}</span>`;
+      btn.addEventListener('click', () => selectCar(c.id));
+      carListEl.appendChild(btn);
+    }
+
+    // Toggle buttons
+    const wireToggle = (id, key, onToggle) => {
+      const el = document.getElementById(id);
+      el.addEventListener('click', () => {
+        state[key] = !state[key];
+        el.setAttribute('aria-pressed', String(state[key]));
+        if (onToggle) onToggle(state[key]);
+      });
+    };
+    wireToggle('btn-spin', 'spin');
+    wireToggle('btn-steer', 'steer');
+    wireToggle('btn-brake', 'brake');
+    wireToggle('btn-orbit', 'orbit', (v) => { controls.autoRotate = v; });
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      camera.position.copy(defaultCamPos);
+      controls.target.copy(defaultTarget);
+      controls.update();
+    });
+
+    // Expose tiny debug hook for automated QA
+    window.__showroom = {
+      selectCar,
+      setCamera(x, y, z) {
+        camera.position.set(x, y, z);
+        controls.target.copy(defaultTarget);
+        controls.update();
+      },
+      setOrbit(v) { state.orbit = v; controls.autoRotate = v; document.getElementById('btn-orbit').setAttribute('aria-pressed', String(v)); },
+      getState: () => ({ id: activeMeta.id, meshes: wheelMeshes.length, frontPivots: frontPivots.length }),
+    };
+
+    function applyResponsiveCamera() {
+      const aspect = window.innerWidth / window.innerHeight;
+      camera.aspect = aspect;
+      camera.fov = aspect < 0.8 ? 50 : 36;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+    applyResponsiveCamera();
+
+    window.addEventListener('resize', applyResponsiveCamera);
+
+    const clock = new THREE.Clock();
+    let wheelAngle = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      if (state.spin) {
+        wheelAngle += dt * 4.5;
+      }
+      const steerAngle = state.steer ? Math.sin(t * 2.1) * 0.34 : 0;
+
+      for (const p of frontPivots) {
+        p.rotation.y = steerAngle;
+      }
+      for (const w of wheelMeshes) {
+        // Rotate each wheel mesh/group gently around local X for spin preview
+        if (w.isGroup && !frontPivots.includes(w)) {
+          w.rotation.x = wheelAngle;
+        } else if (w.isGroup && frontPivots.includes(w)) {
+          w.children.forEach((child) => { child.rotation.x = wheelAngle; });
+        }
+      }
+      for (const m of brakeMats) {
+        m.emissiveIntensity = state.brake ? 3.5 : 0.8;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    await selectCar(CARS[0].id);
+    animate();
+  </script>
+</body>
+</html>

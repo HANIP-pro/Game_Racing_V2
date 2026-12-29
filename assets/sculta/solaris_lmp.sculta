@@ -1,0 +1,193 @@
+# =============================================================================
+# 5. Solaris-LMP — Futuristic Le Mans Endurance Hypercar (v2 Hero Edition)
+# Widebody loft() pontoons + weighted normals + hollow bubble canopy + interior
+# + panel gaps + hollowed grille + mirrors + handles + wiper + antenna + exhaust
+# =============================================================================
+
+smooth(60)
+
+_col_white = (0.87, 0.89, 0.92)
+_col_charcoal = (0.11, 0.12, 0.14)
+_col_trim = (0.075, 0.08, 0.09)
+_col_seam = (0.02, 0.022, 0.026)
+_col_orange = (1.0, 0.42, 0.05)
+_col_red = (1.0, 0.10, 0.14)
+_col_tire = (0.05, 0.052, 0.058)
+_col_seat = (0.10, 0.11, 0.13)
+
+def mk_bar(sx, sy, sz, rx, ry, rz, mx, my, mz) = box(sx, sy, sz) | rot(rx, ry, rz) | move(mx, my, mz)
+def sec_lmp(w, hb, ht, c=0.14, crown=0.05) = fillet2d([(-w*0.48, hb, c*0.7), (w*0.48, hb, c*0.7), (w*0.50, hb+(ht-hb)*0.54, c), (w*0.43, ht, c*1.2), (0, ht+crown, c*1.3), (-w*0.43, ht, c*1.2), (-w*0.50, hb+(ht-hb)*0.54, c)], segs=5)
+def sec_arch(w, hb, ht, c=0.14) = fillet2d([(-w*0.5, hb, c*0.5), (w*0.5, hb, c*0.5), (w*0.42, ht, c*1.1), (-w*0.42, ht, c*1.1)], segs=5)
+
+def mk_tire(wx, wy, wz, r, w) = cyl(r, w, segs=44, axis="x") | bevel("sharp", 0.026, segs=3) | cut(cyl(r * 0.68, w + 0.08, segs=40, axis="x")) | smooth(60, weighted=true) | move(wx, wy, wz) | mat("tire_rubber", color=_col_tire, metallic=0.04, roughness=0.90)
+def mk_turbine(wx, wy, wz, r, w) = cyl(r * 0.69, w * 0.78, segs=40, axis="x") | cut(cyl(r * 0.22, w + 0.08, segs=24, axis="x")) | add(cyl(r * 0.24, w * 0.84, segs=24, axis="x")) | add([box(w * 0.86, 0.048, r * 0.46) | move(0, 0, r * 0.40) | rot(i * 30, 0, 16) for i in range(12)]) | smooth(48, weighted=true) | move(wx, wy, wz) | mat("alloy_rim", color=(0.30, 0.32, 0.36), metallic=0.94, roughness=0.18)
+def mk_rimglow(wx, wy, wz, r, w, sgn) = torus(r * 0.67, 0.015, segs=44, rings=12) | rot(0, 90, 0) | smooth(60, weighted=true) | move(wx + sgn * (w * 0.43), wy, wz) | mat("emissive_orange", color=_col_orange, metallic=0.15, roughness=0.12, emissive=_col_orange)
+def mk_exhaust(ex, ey, ez) = cyl(0.074, 0.24, segs=28, axis="y") | cut(cyl(0.056, 0.28, segs=24, axis="y")) | bevel("sharp", 0.008, segs=2) | smooth(55, weighted=true) | move(ex, ey, ez) | mat("exhaust_metal", color=(0.76, 0.76, 0.80), metallic=0.96, roughness=0.14)
+
+# --- 1. Sculpted Widebody LMP Pontoon Shell ---
+_body_loft = loft([
+  (-2.26, sec_lmp(1.66, 0.22, 0.66, 0.14, 0.04)),
+  (-1.90, sec_lmp(2.08, 0.18, 0.82, 0.18, 0.05)),
+  (-1.42, sec_lmp(2.26, 0.18, 0.88, 0.20, 0.06)),
+  (-0.68, sec_lmp(1.98, 0.17, 0.74, 0.16, 0.04)),
+  (0.00,  sec_lmp(1.96, 0.17, 0.72, 0.16, 0.04)),
+  (0.72,  sec_lmp(2.00, 0.17, 0.74, 0.16, 0.04)),
+  (1.42,  sec_lmp(2.26, 0.18, 0.84, 0.19, 0.05)),
+  (1.92,  sec_lmp(2.02, 0.19, 0.60, 0.16, 0.03)),
+  (2.26,  sec_lmp(1.74, 0.20, 0.44, 0.12, 0.02))
+]) | rot(90, 0, 0)
+
+_well_fl = cyl(0.42, 0.46, segs=36, axis="x") | move(-0.98, -1.42, 0.36)
+_well_fr = cyl(0.42, 0.46, segs=36, axis="x") | move(0.98, -1.42, 0.36)
+_well_rl = cyl(0.44, 0.50, segs=36, axis="x") | move(-1.00, 1.44, 0.38)
+_well_rr = cyl(0.44, 0.50, segs=36, axis="x") | move(1.00, 1.44, 0.38)
+_grille_cav = box(1.32, 0.34, 0.15) | bevel("vertical", 0.04, segs=2) | move(0, -2.18, 0.28)
+_cockpit_cav = loft([
+  (-0.80, sec_arch(0.88, 0.32, 0.96, 0.12)),
+  (0.06,  sec_arch(0.94, 0.32, 0.96, 0.12)),
+  (0.72,  sec_arch(0.86, 0.32, 0.96, 0.12))
+]) | rot(90, 0, 0) | move(0, 0.02, 0)
+
+body_paint = (_body_loft
+  | cut(_well_fl) | cut(_well_fr) | cut(_well_rl) | cut(_well_rr)
+  | cut(_grille_cav) | cut(_cockpit_cav)
+  | smooth(62, weighted=true)
+  | mat("paint_tungsten_white", color=_col_white, metallic=0.60, roughness=0.28))
+
+# Contrast stealth charcoal center spine & engine deck
+_spine = loft([
+  (-2.14, sec_lmp(0.88, 0.54, 0.74, 0.10, 0.03)),
+  (-1.30, sec_lmp(1.00, 0.56, 0.92, 0.12, 0.04)),
+  (0.82,  sec_lmp(0.90, 0.50, 0.78, 0.12, 0.03)),
+  (1.88,  sec_lmp(0.78, 0.42, 0.64, 0.10, 0.02))
+]) | rot(90, 0, 0) | cut(_cockpit_cav) | smooth(58, weighted=true)
+body_charcoal_spine = _spine | mat("paint_charcoal", color=_col_charcoal, metallic=0.70, roughness=0.29)
+
+# --- 2. Hollowed Front Grille Cavity + Horizontal Slats ---
+grille_cavity = box(1.26, 0.14, 0.14, at=(0, -2.06, 0.28)) | mat("trim_matte", color=_col_seam, metallic=0.1, roughness=0.80)
+grille_slats = union([
+  box(1.28, 0.04, 0.014, at=(0, -2.18, 0.245 + i * 0.032)) for i in range(3)
+] + [
+  box(0.018, 0.04, 0.12, at=(-0.40 + i * 0.27, -2.18, 0.28)) for i in range(4)
+]) | mat("trim_satin", color=_col_trim, metallic=0.30, roughness=0.68)
+
+# --- 3. Satin Carbon Splitter, Side Skirts & Diffuser ---
+_split_plan = fillet2d([(-1.04, -2.46, 0.14), (0, -2.56, 0.16), (1.04, -2.46, 0.14), (1.08, -2.02, 0.10), (-1.08, -2.02, 0.10)], segs=5)
+front_splitter = extrude2d(_split_plan, 0.12, 0.18) | mat("trim_satin", color=_col_trim, metallic=0.25, roughness=0.72)
+skirt_l = box(0.18, 1.92, 0.08, at=(-1.04, 0.0, 0.18)) | mat("trim_satin", color=_col_trim, metallic=0.25, roughness=0.72)
+skirt_r = box(0.18, 1.92, 0.08, at=(1.04, 0.0, 0.18)) | mat("trim_satin", color=_col_trim, metallic=0.25, roughness=0.72)
+
+rear_diffuser = (box(1.88, 0.44, 0.23, at=(0, 2.12, 0.23))
+  | add([box(0.038, 0.36, 0.21, at=(-0.66 + i * 0.22, 2.24, 0.21)) for i in range(7)])
+  | mat("trim_satin", color=_col_trim, metallic=0.25, roughness=0.74))
+
+# --- 4. Dual Hollow Exhaust Pipes ---
+exhaust_l = mk_exhaust(-0.36, 2.22, 0.36)
+exhaust_r = mk_exhaust(0.36, 2.22, 0.36)
+
+# --- 5. Full Interior Cockpit ---
+cockpit_tub = box(0.86, 1.38, 0.06, at=(0, 0.02, 0.33)) | mat("interior_dark", color=(0.055, 0.06, 0.07), metallic=0.1, roughness=0.82)
+dashboard = box(0.84, 0.30, 0.22) | bevel("sharp", 0.035, segs=2) | move(0, -0.56, 0.62) | mat("interior_dash", color=(0.08, 0.09, 0.11), metallic=0.15, roughness=0.72)
+dash_screen = mk_bar(0.28, 0.02, 0.065, -18, 0, 0, -0.21, -0.41, 0.68) | mat("emissive_orange", color=_col_orange, metallic=0.1, roughness=0.14, emissive=_col_orange)
+steer_col = cyl(0.024, 0.24, segs=16, axis="y") | rot(-18, 0, 0) | move(-0.21, -0.34, 0.64) | mat("interior_dark", color=(0.12, 0.12, 0.14), metallic=0.3, roughness=0.6)
+steer_wheel = (torus(0.11, 0.016, segs=28, rings=10) | add(box(0.20, 0.018, 0.022)) | add(box(0.022, 0.018, 0.10) | move(0, 0, -0.05))
+  | rot(72, 0, 0) | move(-0.21, -0.23, 0.68) | mat("interior_dark", color=(0.08, 0.09, 0.11), metallic=0.2, roughness=0.7))
+
+def mk_seat(sx) = union([
+  box(0.30, 0.36, 0.07) | bevel("sharp", 0.02, segs=2) | move(sx, 0.06, 0.39),
+  box(0.29, 0.08, 0.44) | rot(-16, 0, 0) | bevel("sharp", 0.02, segs=2) | move(sx, 0.26, 0.60),
+  box(0.18, 0.08, 0.14) | rot(-10, 0, 0) | bevel("sharp", 0.025, segs=2) | move(sx, 0.33, 0.87),
+  box(0.045, 0.34, 0.12) | move(sx - 0.13, 0.08, 0.45),
+  box(0.045, 0.34, 0.12) | move(sx + 0.13, 0.08, 0.45)
+]) | smooth(45, weighted=true) | mat("interior_seat", color=_col_seat, metallic=0.05, roughness=0.84)
+seat_l = mk_seat(-0.21)
+seat_r = mk_seat(0.21)
+
+center_mirror = union([box(0.018, 0.018, 0.10, at=(0, -0.32, 1.00)), box(0.16, 0.032, 0.052, at=(0, -0.30, 0.94))]) | mat("interior_dark", color=(0.12, 0.13, 0.15), metallic=0.4, roughness=0.5)
+roll_cage = union([
+  tube([(-0.37, -0.58, 0.72), (-0.35, -0.18, 1.05), (-0.35, 0.46, 1.03), (-0.37, 0.62, 0.56)], r=0.018, segs=12),
+  tube([(0.37, -0.58, 0.72), (0.35, -0.18, 1.05), (0.35, 0.46, 1.03), (0.37, 0.62, 0.56)], r=0.018, segs=12),
+  tube([(-0.36, 0.46, 0.56), (-0.35, 0.46, 1.03), (0.35, 0.46, 1.03), (0.36, 0.46, 0.56)], r=0.019, segs=12),
+  tube([(-0.33, 0.46, 1.00), (0.33, 0.46, 0.56)], r=0.015, segs=10)
+]) | smooth(50, weighted=true) | mat("roll_cage", color=_col_orange, metallic=0.72, roughness=0.25)
+
+# --- 6. Hollow Physical Bubble Glass Canopy ---
+_can_out = loft([
+  (-1.02, sec_arch(0.92, 0.68, 0.88, 0.16)),
+  (-0.34, sec_arch(0.90, 0.70, 1.15, 0.24)),
+  (0.36,  sec_arch(0.92, 0.70, 1.14, 0.22)),
+  (0.88,  sec_arch(0.92, 0.66, 0.78, 0.14))
+]) | rot(90, 0, 0) | move(0, 0.02, 0)
+_can_in = loft([
+  (-0.96, sec_arch(0.84, 0.66, 0.84, 0.14)),
+  (-0.32, sec_arch(0.82, 0.68, 1.11, 0.22)),
+  (0.34,  sec_arch(0.84, 0.68, 1.10, 0.20)),
+  (0.82,  sec_arch(0.84, 0.64, 0.74, 0.12))
+]) | rot(90, 0, 0) | move(0, 0.02, 0)
+canopy_glass = (_can_out | cut(_can_in) | cut(box(1.4, 2.3, 0.5, at=(0, 0.02, 0.45)))
+  | smooth(64, weighted=true)
+  | mat("glass_physical", color=(0.06, 0.09, 0.12, 0.36), metallic=0.12, roughness=0.04, transmission=0.78, ior=1.52))
+
+roof_airbox = box(0.28, 0.56, 0.14) | bevel("top_rim", 0.04, segs=2) | smooth(52, weighted=true) | move(0, 0.26, 1.16) | mat("paint_charcoal", color=_col_charcoal, metallic=0.70, roughness=0.29)
+
+# --- 7. Exterior Micro-Details ---
+panel_gaps = union([
+  box(0.012, 0.014, 0.42, at=(-1.00, -0.58, 0.46)),
+  box(0.012, 0.014, 0.42, at=(-1.00, 0.56, 0.46)),
+  box(0.012, 0.014, 0.42, at=(1.00, -0.58, 0.46)),
+  box(0.012, 0.014, 0.42, at=(1.00, 0.56, 0.46)),
+  mk_bar(0.012, 0.92, 0.012, 14, 0, -4, -0.44, -1.50, 0.64),
+  mk_bar(0.012, 0.92, 0.012, 14, 0, 4, 0.44, -1.50, 0.64),
+  box(0.90, 0.014, 0.014, at=(0, 1.82, 0.78))
+]) | mat("panel_gap", color=_col_seam, metallic=0.05, roughness=0.82)
+
+def mk_mirror(sgn) = union([
+  mk_bar(0.18, 0.04, 0.024, 0, sgn * -20, 0, sgn * 0.80, -0.56, 0.74),
+  box(0.16, 0.10, 0.07) | bevel("sharp", 0.022, segs=2) | move(sgn * 0.92, -0.54, 0.78)
+]) | smooth(55, weighted=true) | mat("paint_charcoal", color=_col_charcoal, metallic=0.70, roughness=0.29)
+mirror_l = mk_mirror(-1.0)
+mirror_r = mk_mirror(1.0)
+
+door_handles = union([
+  box(0.024, 0.14, 0.032, at=(-1.00, 0.24, 0.62)),
+  box(0.024, 0.14, 0.032, at=(1.00, 0.24, 0.62))
+]) | mat("trim_satin", color=_col_trim, metallic=0.4, roughness=0.62)
+
+wiper = mk_bar(0.020, 0.42, 0.016, -24, 0, -14, 0.04, -0.58, 0.90) | mat("trim_matte", color=_col_seam, metallic=0.25, roughness=0.72)
+antenna = union([box(0.032, 0.10, 0.055, at=(0, 0.56, 1.15)), cyl(0.008, 0.19, segs=10) | rot(18, 0, 0) | move(0, 0.60, 1.24)]) | mat("trim_satin", color=_col_trim, metallic=0.5, roughness=0.58)
+
+# --- 8. Shark Fin, LMP Rear Wing & Orange Lightbar ---
+shark_fin = extrude2d([(0.58, 0.92), (0.80, 1.24), (2.06, 1.20), (2.18, 0.68)], -0.024, 0.024, plane="yz") | mat("paint_charcoal", color=_col_charcoal, metallic=0.70, roughness=0.29)
+rear_wing = mk_bar(2.14, 0.42, 0.044, -10, 0, 0, 0, 2.16, 1.22) | bevel("sharp", 0.014, segs=2) | smooth(45, weighted=true) | mat("trim_satin", color=_col_trim, metallic=0.35, roughness=0.65)
+endplate_l = extrude2d([(1.82, 0.80), (2.42, 0.86), (2.44, 1.38), (1.94, 1.36)], -1.10, -1.06, plane="yz") | mat("paint_charcoal", color=_col_charcoal, metallic=0.70, roughness=0.29)
+endplate_r = extrude2d([(1.82, 0.80), (2.42, 0.86), (2.44, 1.38), (1.94, 1.36)], 1.06, 1.10, plane="yz") | mat("paint_charcoal", color=_col_charcoal, metallic=0.70, roughness=0.29)
+wing_pylons = union([mk_bar(0.055, 0.32, 0.56, 8, 0, 0, -0.44, 2.08, 0.98), mk_bar(0.055, 0.32, 0.56, 8, 0, 0, 0.44, 2.08, 0.98)]) | mat("trim_satin", color=_col_trim, metallic=0.35, roughness=0.68)
+
+orange_lightbar = union([
+  box(1.68, 0.055, 0.036, at=(0, -2.26, 0.38)),
+  mk_bar(0.032, 0.14, 0.16, 20, 0, 0, -0.82, -2.16, 0.37),
+  mk_bar(0.032, 0.14, 0.16, 20, 0, 0, 0.82, -2.16, 0.37),
+  mk_bar(0.026, 1.72, 0.024, -2, 0, 0, -1.02, 0.02, 0.28),
+  mk_bar(0.026, 1.72, 0.024, -2, 0, 0, 1.02, 0.02, 0.28),
+  box(0.028, 0.42, 0.026, at=(-1.08, 2.18, 1.28)),
+  box(0.028, 0.42, 0.026, at=(1.08, 2.18, 1.28))
+]) | mat("emissive_orange", color=_col_orange, metallic=0.15, roughness=0.12, emissive=_col_orange)
+
+brake_bar = box(1.76, 0.06, 0.052, at=(0, 2.26, 0.56)) | mat("brake_light", color=(0.95, 0.10, 0.14), metallic=0.1, roughness=0.14, emissive=_col_red)
+
+# --- 9. 4 Endurance Turbine Wheels (grounded Z = 0) ---
+wheel_fl_t = mk_tire(-0.96, -1.42, 0.36, 0.36, 0.35) | group("wheel_fl", pivot=(-0.96, -1.42, 0.36))
+wheel_fl_r = mk_turbine(-0.96, -1.42, 0.36, 0.36, 0.35) | group("wheel_fl", pivot=(-0.96, -1.42, 0.36))
+wheel_fl_g = mk_rimglow(-0.96, -1.42, 0.36, 0.36, 0.35, -1.0) | group("wheel_fl", pivot=(-0.96, -1.42, 0.36))
+
+wheel_fr_t = mk_tire(0.96, -1.42, 0.36, 0.36, 0.35) | group("wheel_fr", pivot=(0.96, -1.42, 0.36))
+wheel_fr_r = mk_turbine(0.96, -1.42, 0.36, 0.36, 0.35) | group("wheel_fr", pivot=(0.96, -1.42, 0.36))
+wheel_fr_g = mk_rimglow(0.96, -1.42, 0.36, 0.36, 0.35, 1.0) | group("wheel_fr", pivot=(0.96, -1.42, 0.36))
+
+wheel_rl_t = mk_tire(-0.98, 1.44, 0.38, 0.38, 0.39) | group("wheel_rl", pivot=(-0.98, 1.44, 0.38))
+wheel_rl_r = mk_turbine(-0.98, 1.44, 0.38, 0.38, 0.39) | group("wheel_rl", pivot=(-0.98, 1.44, 0.38))
+wheel_rl_g = mk_rimglow(-0.98, 1.44, 0.38, 0.38, 0.39, -1.0) | group("wheel_rl", pivot=(-0.98, 1.44, 0.38))
+
+wheel_rr_t = mk_tire(0.98, 1.44, 0.38, 0.38, 0.39) | group("wheel_rr", pivot=(0.98, 1.44, 0.38))
+wheel_rr_r = mk_turbine(0.98, 1.44, 0.38, 0.38, 0.39) | group("wheel_rr", pivot=(0.98, 1.44, 0.38))
+wheel_rr_g = mk_rimglow(0.98, 1.44, 0.38, 0.38, 0.39, 1.0) | group("wheel_rr", pivot=(0.98, 1.44, 0.38))

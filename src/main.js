@@ -1,10 +1,10 @@
 // =============================================================================
 // Apexia Grand Endurance 3D — Full Racing Game Entry Point
-// - All 5 GLB cars from assets/models/ (1 player + 4 AI rivals on grid!)
-// - Live 3D golden-hour menu + car picker + Sprint / 1-Lap / Free Drive
-// - NOS / Turbo boost (Shift/N/Touch) with dual flames, FOV kick, shader & SFX
-// - Smooth AI opponents with difficulty scaling, NOS bursts & slipstream
-// - Unified Keyboard + Touch + Gamepad, Pause, Finish Podium & 2D Fallback
+// - Extensible cars & maps via ./assets/catalog.json (auto-populates menu!)
+// - 4 Time of Day modes: Pagi / Siang / Sore / Malam (with stars & moon!)
+// - 4 Weather modes: Cerah / Hujan / Salju / Kabut
+// - Manual (Q/E + RPM rev-limit) & Otomatis (Matic) gear transmission
+// - NOS / Turbo boost (Shift / N / Touch), 4 AI Opponents, Menu, Pause & Podium
 // =============================================================================
 import * as THREE from 'three';
 import { OrbitControls } from 'three/controls/OrbitControls';
@@ -16,12 +16,24 @@ import {
   MAX_SPEED_MS,
 } from './trackData.js';
 import { buildCircuitWorld } from './sceneBuilder.js';
-import { CARS, getCarMeta, loadGlbCar } from './carCatalog.js';
+import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js';
+import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js';
 import { createAiController, DIFFICULTY_CFG } from './aiRacers.js';
 import { createSoundEngine } from './audio.js';
 import { createParticleSystem } from './particles.js';
 import { createPostFX } from './postfx.js';
 
+const TIME_LABELS = { morning: 'Pagi', noon: 'Siang', sunset: 'Sore', night: 'Malam' };
+const TIME_ORDER = ['morning', 'noon', 'sunset', 'night'];
+const WEATHER_LABELS = { clear: 'Cerah', rain: 'Hujan', snow: 'Salju', fog: 'Kabut' };
+const WEATHER_ORDER = ['clear', 'rain', 'snow', 'fog'];
+
+// 7-speed gear table (km/h top per gear)
+const GEAR_MAX_KMH = [0, 74, 122, 172, 224, 276, 326, 455];
+
+// Load dynamic map catalog first if URL param specifies a custom map
+const urlParams = new URLSearchParams(window.location.search);
+const requestedMapId = urlParams.get('map') || localStorage.getItem('apexia_map') || 'apexia_endurance';
 const track = buildTrackData(32);
 const sound = createSoundEngine();
 const aiCtrl = createAiController(track);
@@ -41,8 +53,9 @@ const hudEl = document.getElementById('hud');
 const toastEl = document.getElementById('toast');
 const draftPill = document.getElementById('draft-pill');
 const touchControlsEl = document.getElementById('touch-controls');
+const touchGearDown = document.getElementById('touch-gear-down');
+const touchGearUp = document.getElementById('touch-gear-up');
 
-const hudPosCard = document.getElementById('pos-card');
 const hudPosBadge = document.getElementById('hud-pos-badge');
 const hudPos = document.getElementById('hud-pos');
 const hudCarName = document.getElementById('hud-car-name');
@@ -52,6 +65,8 @@ const hudSector = document.getElementById('hud-sector');
 const hudElev = document.getElementById('hud-elev');
 const hudSpeed = document.getElementById('hud-speed');
 const hudGear = document.getElementById('hud-gear');
+const hudShiftHint = document.getElementById('hud-shift-hint');
+const hudTransTag = document.getElementById('hud-trans-tag');
 const hudSpeedFill = document.getElementById('hud-speed-fill');
 const hudNosPct = document.getElementById('hud-nos-pct');
 const hudNosFill = document.getElementById('hud-nos-fill');
@@ -64,8 +79,10 @@ const btnOrbit = document.getElementById('mode-orbit');
 const btnChase = document.getElementById('cam-chase');
 const btnHood = document.getElementById('cam-hood');
 const btnHeli = document.getElementById('cam-heli');
+const btnTime = document.getElementById('btn-time');
+const btnWeather = document.getElementById('btn-weather');
+const btnGearMode = document.getElementById('btn-gear-mode');
 const btnAudio = document.getElementById('btn-audio');
-const btnRain = document.getElementById('btn-rain');
 const btnReset = document.getElementById('btn-reset');
 const btnPause = document.getElementById('btn-pause');
 
@@ -74,6 +91,7 @@ const menuOverlay = document.getElementById('menu-overlay');
 const menuCarGrid = document.getElementById('menu-car-grid');
 const menuCarTag = document.getElementById('menu-car-tag');
 const menuTrackInfo = document.getElementById('menu-track-info');
+const mapPillsEl = document.getElementById('map-pills');
 const statSpeed = document.getElementById('stat-speed');
 const statAccel = document.getElementById('stat-accel');
 const statHandling = document.getElementById('stat-handling');
@@ -108,15 +126,11 @@ function fmtTimeMs(sec) {
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}.${d}`;
 }
 
-function speedToGear(kmh) {
-  if (kmh < 72) return 'G1';
-  if (kmh < 118) return 'G2';
-  if (kmh < 166) return 'G3';
-  if (kmh < 214) return 'G4';
-  if (kmh < 262) return 'G5';
-  if (kmh < 308) return 'G6';
-  if (kmh < 358) return 'G7';
-  return 'G8+';
+function autoSpeedToGear(kmh) {
+  for (let g = 1; g <= 7; g++) {
+    if (kmh < GEAR_MAX_KMH[g]) return g;
+  }
+  return 7;
 }
 
 let toastTimer = null;
@@ -126,8 +140,6 @@ function showToast(msg) {
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
 }
-
-menuTrackInfo.textContent = `${track.totalKm.toFixed(1)} km sirkuit multi-biome • 5 mobil 3D GLB • NOS Turbo • 4 Lawan AI`;
 
 // Build sector jump pills
 const sectorPillsEl = document.getElementById('sector-pills');
@@ -257,25 +269,94 @@ viewport.addEventListener('webglcontextlost', (e) => {
 });
 
 // =============================================================================
-// 3. Game Config, Phases & Car Pool
+// 3. Game Config, Phases & Car/Map Pool (Driven by assets/catalog.json!)
 // =============================================================================
 const gameConfig = {
+  mapId: requestedMapId,
   carId: 'valkyrie_x',
-  raceMode: 'sprint',   // 'sprint' | 'race1' | 'free'
-  difficulty: 'pro',    // 'easy' | 'pro' | 'extreme'
-  weather: 'clear',     // 'clear' | 'rain'
+  raceMode: 'sprint',      // 'sprint' | 'race1' | 'free'
+  transmission: 'auto',    // 'auto' | 'manual'
+  difficulty: 'pro',       // 'easy' | 'pro' | 'extreme'
+  timeOfDay: 'sunset',     // 'morning' | 'noon' | 'sunset' | 'night'
+  weather: 'clear',        // 'clear' | 'rain' | 'snow' | 'fog'
 };
 
 let appPhase = 'menu';     // 'menu' | 'countdown' | 'racing' | 'paused' | 'finished' | 'orbit_preview'
-let mode = 'drive';        // 'drive' | 'auto' | 'orbit'
+let mode = 'drive';        // 'drive' | 'orbit'
 let camMode = 'chase';     // 'chase' | 'hood' | 'heli'
 
-const carPool = new Map(); // id -> loaded car bundle
+const carPool = new Map();
 let playerCar = null;
 let carsLoaded = false;
-
-// Floating AI tag DOM nodes
 const aiTagNodes = new Map();
+
+function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig.weather) {
+  gameConfig.timeOfDay = TIME_ORDER.includes(timeOfDay) ? timeOfDay : 'sunset';
+  gameConfig.weather = WEATHER_ORDER.includes(weather) ? weather : 'clear';
+
+  particles.setWeather(gameConfig.weather);
+  worldBundle.setEnvironment(gameConfig.timeOfDay, gameConfig.weather, driveFog);
+
+  // Boost headlight cones dramatically at night or in dense fog!
+  const beamOpacity =
+    gameConfig.timeOfDay === 'night' ? 0.24 :
+    gameConfig.weather === 'fog' ? 0.16 :
+    gameConfig.weather === 'rain' ? 0.10 : 0.055;
+  if (playerCar && playerCar.beams) {
+    for (const b of playerCar.beams) {
+      if (b.material && b.material.uniforms && b.material.uniforms.uOpacity) {
+        b.material.uniforms.uOpacity.value = beamOpacity;
+      }
+    }
+  }
+
+  btnTime.textContent = TIME_LABELS[gameConfig.timeOfDay];
+  btnWeather.textContent = WEATHER_LABELS[gameConfig.weather];
+  document.querySelectorAll('#time-pills .pill').forEach((p) => {
+    p.classList.toggle('active', p.dataset.time === gameConfig.timeOfDay);
+  });
+  document.querySelectorAll('#weather-pills .pill').forEach((p) => {
+    p.classList.toggle('active', p.dataset.weather === gameConfig.weather);
+  });
+}
+
+function applyTransmission(next) {
+  gameConfig.transmission = next === 'manual' ? 'manual' : 'auto';
+  btnGearMode.textContent = gameConfig.transmission === 'manual' ? 'Manual' : 'Matic';
+  btnGearMode.classList.toggle('active', gameConfig.transmission === 'manual');
+  hudTransTag.textContent = gameConfig.transmission === 'manual' ? 'MT' : 'AT';
+  hudTransTag.classList.toggle('manual', gameConfig.transmission === 'manual');
+  touchGearDown.classList.toggle('hidden', gameConfig.transmission !== 'manual');
+  touchGearUp.classList.toggle('hidden', gameConfig.transmission !== 'manual');
+  document.querySelectorAll('#trans-pills .pill').forEach((p) => {
+    p.classList.toggle('active', p.dataset.trans === gameConfig.transmission);
+  });
+  if (gameConfig.transmission === 'auto') {
+    state.gear = autoSpeedToGear(Math.abs(state.speed) * 3.6);
+    hudShiftHint.classList.add('hidden');
+  }
+}
+
+function buildMapSelectionUI() {
+  mapPillsEl.innerHTML = '';
+  for (const m of MAPS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `pill${m.id === gameConfig.mapId ? ' active' : ''}`;
+    btn.textContent = `${m.name} — ${m.tag}`;
+    btn.addEventListener('click', () => {
+      sound.unlock();
+      gameConfig.mapId = m.id;
+      localStorage.setItem('apexia_map', m.id);
+      mapPillsEl.querySelectorAll('.pill').forEach((p) => p.classList.toggle('active', p === btn));
+      if (m.defaultTime) applyEnvironment(m.defaultTime, gameConfig.weather);
+      if (m.defaultWeather) applyEnvironment(gameConfig.timeOfDay, m.defaultWeather);
+    });
+    mapPillsEl.appendChild(btn);
+  }
+  const activeMap = getMapMeta(gameConfig.mapId);
+  menuTrackInfo.textContent = `${activeMap.name} • ${track.totalKm.toFixed(1)} km • ${CARS.length} mobil 3D GLB • NOS • Lawan AI`;
+}
 
 function buildCarSelectionUI() {
   menuCarGrid.innerHTML = '';
@@ -291,6 +372,9 @@ function buildCarSelectionUI() {
       selectPlayerCar(c.id);
     });
     menuCarGrid.appendChild(btn);
+  }
+  if (!CARS.some((c) => c.id === gameConfig.carId)) {
+    gameConfig.carId = CARS[0].id;
   }
   updateMenuCarUI();
 }
@@ -309,9 +393,10 @@ function updateMenuCarUI() {
     el.classList.toggle('active', el.dataset.id === meta.id);
   }
 
+  const aiCount = Math.max(0, Math.min(4, CARS.length - 1));
   const modeLabel =
-    gameConfig.raceMode === 'sprint' ? 'Sprint 6 km • vs 4 AI' :
-    gameConfig.raceMode === 'race1' ? '1 Lap (30 km) • vs 4 AI' :
+    gameConfig.raceMode === 'sprint' ? `Sprint 6 km • vs ${aiCount} AI` :
+    gameConfig.raceMode === 'race1' ? `1 Lap (${track.totalKm.toFixed(0)} km) • vs ${aiCount} AI` :
     'Free Drive • Jelajah Bebas';
   startSubLabel.textContent = modeLabel;
   diffGroup.style.opacity = gameConfig.raceMode === 'free' ? '0.45' : '1';
@@ -323,7 +408,6 @@ function setupGridModels() {
   const nextPlayer = carPool.get(meta.id);
   if (!nextPlayer) return;
 
-  // Hide all models first, then attach player + 4 AI rivals
   for (const bundle of carPool.values()) {
     scene.remove(bundle.root);
     bundle.root.visible = false;
@@ -333,13 +417,15 @@ function setupGridModels() {
 
   playerCar = nextPlayer;
   playerCar.root.visible = true;
-  if (playerCar.beams) playerCar.beams.forEach((b) => (b.visible = true));
+  if (playerCar.beams) playerCar.beams.forEach((b) => (b.visible = appPhase !== 'menu'));
   if (playerCar.nosLight) playerCar.nosLight.visible = true;
   scene.add(playerCar.root);
 
+  // Up to 4 AI rival cars from catalog (excluding player's car)
   const rivals = [];
   for (const c of CARS) {
     if (c.id === meta.id) continue;
+    if (rivals.length >= 4) break;
     const b = carPool.get(c.id);
     if (b) {
       scene.add(b.root);
@@ -350,7 +436,6 @@ function setupGridModels() {
   aiCtrl.initGrid(rivals, meta, gameConfig.difficulty);
   aiCtrl.setVisible(gameConfig.raceMode !== 'free' || appPhase === 'menu');
 
-  // Rebuild floating AI tags
   aiLabelsEl.innerHTML = '';
   aiTagNodes.clear();
   for (const r of aiCtrl.racers) {
@@ -362,6 +447,7 @@ function setupGridModels() {
     aiTagNodes.set(r.id, tag);
   }
 
+  applyEnvironment(gameConfig.timeOfDay, gameConfig.weather);
   placePlayerAtStart();
 }
 
@@ -371,7 +457,10 @@ function selectPlayerCar(id) {
   setupGridModels();
 }
 
-async function preloadAllCars() {
+async function initCatalogsAndCars() {
+  await Promise.all([loadCarCatalog(), loadMapCatalog()]);
+  buildMapSelectionUI();
+  buildCarSelectionUI();
   const results = await Promise.all(
     CARS.map((c) => loadGlbCar(c.id, { isPlayer: true }))
   );
@@ -395,6 +484,8 @@ const state = {
   z: track.samples[0].z,
   yaw: Math.atan2(track.samples[0].tx, track.samples[0].tz),
   speed: 0,
+  gear: 1,
+  rpm: 0.2,
   steer: 0,
   wheelSpin: 0,
   sampleIdx: 0,
@@ -426,6 +517,18 @@ const input = {
   nos: false,
 };
 
+let prevGpUp = false;
+let prevGpDown = false;
+
+function shiftGear(delta) {
+  if (gameConfig.transmission !== 'manual') return;
+  const next = Math.max(1, Math.min(7, state.gear + delta));
+  if (next !== state.gear) {
+    state.gear = next;
+    showToast(`Gigi G${state.gear}`);
+  }
+}
+
 const keyMap = {
   KeyW: 'gas', ArrowUp: 'gas',
   KeyS: 'brake', ArrowDown: 'brake',
@@ -433,7 +536,7 @@ const keyMap = {
   KeyD: 'right', ArrowRight: 'right',
   Space: 'handbrake',
   ShiftLeft: 'nos', ShiftRight: 'nos',
-  KeyN: 'nos', KeyE: 'nos',
+  KeyN: 'nos',
 };
 
 window.addEventListener('keydown', (e) => {
@@ -441,6 +544,13 @@ window.addEventListener('keydown', (e) => {
   if (keyMap[e.code]) {
     input[keyMap[e.code]] = true;
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+  } else if (!e.repeat && (e.code === 'KeyE' || e.code === 'Period' || e.code === 'BracketRight')) {
+    if (appPhase === 'racing') shiftGear(1);
+  } else if (!e.repeat && (e.code === 'KeyQ' || e.code === 'Comma' || e.code === 'BracketLeft')) {
+    if (appPhase === 'racing') shiftGear(-1);
+  } else if (e.code === 'KeyG' && appPhase === 'racing') {
+    applyTransmission(gameConfig.transmission === 'manual' ? 'auto' : 'manual');
+    showToast(`Transmisi: ${gameConfig.transmission === 'manual' ? 'Manual (Q/E)' : 'Otomatis (Matic)'}`);
   } else if (e.code === 'Escape' || e.code === 'KeyP') {
     if (!controlsModal.classList.contains('hidden')) {
       controlsModal.classList.add('hidden');
@@ -482,6 +592,8 @@ bindTouchBtn('touch-right', 'right');
 bindTouchBtn('touch-gas', 'gas');
 bindTouchBtn('touch-brake', 'brake');
 bindTouchBtn('touch-nos', 'nos');
+touchGearUp.addEventListener('pointerdown', (e) => { e.preventDefault(); sound.unlock(); shiftGear(1); });
+touchGearDown.addEventListener('pointerdown', (e) => { e.preventDefault(); sound.unlock(); shiftGear(-1); });
 
 function readGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -490,12 +602,18 @@ function readGamepad() {
   const steer = Math.abs(gp.axes[0]) > 0.08 ? -gp.axes[0] : 0;
   const gas = gp.buttons[7] ? gp.buttons[7].value : 0;
   const brake = gp.buttons[6] ? gp.buttons[6].value : 0;
-  const nos = Boolean(gp.buttons[0]?.pressed || gp.buttons[2]?.pressed || gp.buttons[5]?.pressed);
+  const nos = Boolean(gp.buttons[0]?.pressed || gp.buttons[2]?.pressed);
+  const gUp = Boolean(gp.buttons[5]?.pressed);
+  const gDown = Boolean(gp.buttons[4]?.pressed);
+  if (gUp && !prevGpUp) shiftGear(1);
+  if (gDown && !prevGpDown) shiftGear(-1);
+  prevGpUp = gUp;
+  prevGpDown = gDown;
   return { steer, gas, brake, handbrake: Boolean(gp.buttons[1]?.pressed), nos };
 }
 
 // =============================================================================
-// 5. Phase Transitions (Menu / Countdown / Race / Pause / Finish / Orbit)
+// 5. Phase Transitions
 // =============================================================================
 let countdownTimer = null;
 
@@ -511,7 +629,7 @@ function clearCountdown() {
 function getFinishProgress() {
   if (gameConfig.raceMode === 'sprint') return SPRINT_DISTANCE;
   if (gameConfig.raceMode === 'race1') return track.totalMeters;
-  return 0; // free drive never finishes
+  return 0;
 }
 
 function placePlayerAtStart() {
@@ -524,6 +642,8 @@ function placePlayerAtStart() {
   state.z = s.z;
   state.yaw = Math.atan2(s.tx, s.tz);
   state.speed = 0;
+  state.gear = 1;
+  state.rpm = 0.2;
   state.steer = 0;
   state.sampleIdx = 0;
   state.lapTime = 0;
@@ -549,16 +669,6 @@ function placePlayerAtStart() {
     playerCar.root.rotation.set(state.smoothPitch, state.yaw, state.smoothRoll);
     playerCar.setState(0, state.wheelSpin, false, 0, false, 0);
   }
-}
-
-function applyWeather(weather) {
-  gameConfig.weather = weather;
-  const rainOn = weather === 'rain';
-  particles.setRain(rainOn);
-  btnRain.classList.toggle('active', rainOn);
-  document.querySelectorAll('#weather-pills .pill').forEach((p) => {
-    p.classList.toggle('active', p.dataset.weather === weather);
-  });
 }
 
 function showMainMenu() {
@@ -616,26 +726,27 @@ function startRace() {
   camera.updateProjectionMatrix();
 
   setupGridModels();
+  applyTransmission(gameConfig.transmission);
   aiCtrl.setVisible(gameConfig.raceMode !== 'free');
   snapCameraBehindCar();
 
   const meta = getCarMeta(gameConfig.carId);
+  const aiCount = aiCtrl.racers.length;
   hudMeta.textContent =
-    gameConfig.raceMode === 'sprint' ? 'Sprint Sektor 1 • 6 km vs 4 AI' :
-    gameConfig.raceMode === 'race1' ? `1 Lap • ${track.totalKm.toFixed(1)} km vs 4 AI` :
+    gameConfig.raceMode === 'sprint' ? `Sprint Sektor 1 • 6 km vs ${aiCount} AI` :
+    gameConfig.raceMode === 'race1' ? `1 Lap • ${track.totalKm.toFixed(1)} km vs ${aiCount} AI` :
     `Free Drive • ${track.totalKm.toFixed(1)} km`;
   hudPosBadge.classList.toggle('hidden', gameConfig.raceMode === 'free');
   hudStandings.classList.toggle('hidden', gameConfig.raceMode === 'free');
   hudCarName.textContent = meta.name;
-  standingsTick = 5; // refresh standings chip immediately on frame 1 of race!
+  standingsTick = 5;
 
   if (gameConfig.raceMode === 'free') {
     appPhase = 'racing';
-    showToast('Free Drive — Tekan SHIFT untuk NOS Turbo!');
+    showToast(`Free Drive • ${gameConfig.transmission === 'manual' ? 'Manual (Q/E)' : 'Matic'} • SHIFT NOS`);
     return;
   }
 
-  // Animated 3-2-1-GO countdown
   appPhase = 'countdown';
   countdownEl.classList.remove('hidden');
   let step = 3;
@@ -661,7 +772,7 @@ function startRace() {
       });
       sound.playCountdown('GO');
       appPhase = 'racing';
-      showToast('GAS! Tahan SHIFT untuk NOS Turbo!');
+      showToast(gameConfig.transmission === 'manual' ? 'GAS! Q/E ganti gigi • SHIFT NOS' : 'GAS! Tahan SHIFT untuk NOS!');
       countdownTimer = setTimeout(() => {
         countdownEl.classList.add('hidden');
       }, 750);
@@ -697,7 +808,7 @@ function finishRace() {
   document.getElementById('finish-kicker').textContent =
     gameConfig.raceMode === 'sprint' ? 'SPRINT 6 KM SELESAI' : 'BALAP 1 LAP SELESAI';
   document.getElementById('finish-title').textContent =
-    myRank === 1 ? 'JUARA! POSISI 1' : `POSISI ${myRank} / 5`;
+    myRank === 1 ? 'JUARA! POSISI 1' : `POSISI ${myRank} / ${standings.length}`;
   document.getElementById('finish-time').textContent = fmtTimeMs(state.finishTime);
   document.getElementById('finish-topspeed').textContent = `${Math.round(state.topSpeedKmh)} km/j`;
   document.getElementById('finish-diff').textContent = (DIFFICULTY_CFG[gameConfig.difficulty] || DIFFICULTY_CFG.pro).label;
@@ -763,6 +874,7 @@ function teleportToSample(idx) {
   state.z = s.z;
   state.yaw = Math.atan2(s.tx, s.tz);
   state.speed = 0;
+  state.gear = 1;
   state.sampleIdx = safe;
   state.lastTrackDist = s.dist;
   state.totalProgress = s.dist;
@@ -781,6 +893,13 @@ document.querySelectorAll('#mode-pills .pill').forEach((p) => {
   });
 });
 
+document.querySelectorAll('#trans-pills .pill').forEach((p) => {
+  p.addEventListener('click', () => {
+    sound.unlock();
+    applyTransmission(p.dataset.trans);
+  });
+});
+
 document.querySelectorAll('#diff-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
@@ -789,10 +908,17 @@ document.querySelectorAll('#diff-pills .pill').forEach((p) => {
   });
 });
 
+document.querySelectorAll('#time-pills .pill').forEach((p) => {
+  p.addEventListener('click', () => {
+    sound.unlock();
+    applyEnvironment(p.dataset.time, gameConfig.weather);
+  });
+});
+
 document.querySelectorAll('#weather-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
-    applyWeather(p.dataset.weather);
+    applyEnvironment(gameConfig.timeOfDay, p.dataset.weather);
   });
 });
 
@@ -801,11 +927,26 @@ document.getElementById('menu-controls-btn').addEventListener('click', () => con
 document.getElementById('controls-close').addEventListener('click', () => controlsModal.classList.add('hidden'));
 document.getElementById('menu-orbit-btn').addEventListener('click', openOrbitPreview);
 
-// HUD Buttons
+// HUD quick toggles
 btnOrbit.addEventListener('click', () => setMode(mode === 'orbit' ? 'drive' : 'orbit'));
 btnChase.addEventListener('click', () => setCameraMode('chase'));
 btnHood.addEventListener('click', () => setCameraMode('hood'));
 btnHeli.addEventListener('click', () => setCameraMode('heli'));
+btnTime.addEventListener('click', () => {
+  const next = TIME_ORDER[(TIME_ORDER.indexOf(gameConfig.timeOfDay) + 1) % TIME_ORDER.length];
+  applyEnvironment(next, gameConfig.weather);
+  showToast(`Waktu: ${TIME_LABELS[next]}`);
+});
+btnWeather.addEventListener('click', () => {
+  const next = WEATHER_ORDER[(WEATHER_ORDER.indexOf(gameConfig.weather) + 1) % WEATHER_ORDER.length];
+  applyEnvironment(gameConfig.timeOfDay, next);
+  showToast(`Cuaca: ${WEATHER_LABELS[next]}`);
+});
+btnGearMode.addEventListener('click', () => {
+  const next = gameConfig.transmission === 'manual' ? 'auto' : 'manual';
+  applyTransmission(next);
+  showToast(`Transmisi: ${next === 'manual' ? 'Manual (Q/E)' : 'Otomatis (Matic)'}`);
+});
 btnAudio.addEventListener('click', () => {
   sound.unlock();
   const next = !sound.isMuted();
@@ -814,11 +955,6 @@ btnAudio.addEventListener('click', () => {
   btnAudio.textContent = next ? 'Bisu' : 'Suara';
 });
 btnAudio.classList.add('active');
-
-btnRain.addEventListener('click', () => {
-  applyWeather(particles.isRain() ? 'clear' : 'rain');
-  showToast(particles.isRain() ? 'Cuaca: Hujan & semprotan air aktif' : 'Cuaca: Golden Hour cerah');
-});
 btnReset.addEventListener('click', () => {
   if (appPhase === 'racing' || appPhase === 'finished') startRace();
 });
@@ -832,16 +968,13 @@ document.getElementById('pause-menu').addEventListener('click', showMainMenu);
 document.getElementById('finish-retry').addEventListener('click', startRace);
 document.getElementById('finish-menu').addEventListener('click', showMainMenu);
 
-// Click minimap to teleport (Free Drive / Orbit)
 minimapCanvas.addEventListener('click', (e) => {
   if (gameConfig.raceMode !== 'free' && mode !== 'orbit') return;
   const rect = minimapCanvas.getBoundingClientRect();
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
   const { ox, oz, s } = getMinimapTransform(rect.width, rect.height);
-  const wx = (mx - ox) / s;
-  const wz = (my - oz) / s;
-  const near = track.findNearest(wx, wz);
+  const near = track.findNearest((mx - ox) / s, (my - oz) / s);
   teleportToSample(near.index);
 });
 
@@ -850,7 +983,7 @@ minimapCanvas.addEventListener('click', (e) => {
 // =============================================================================
 const smoothCamPos = new THREE.Vector3();
 const smoothLookAt = new THREE.Vector3();
-let menuOrbitAngle = 0.62;
+let menuOrbitAngle = 0.45;
 
 function snapCameraBehindCar() {
   const fwdX = Math.sin(state.yaw);
@@ -864,7 +997,7 @@ function snapCameraBehindCar() {
 }
 
 // =============================================================================
-// 7. Driving Physics + NOS Turbo + Autopilot
+// 7. Driving Physics (NOS + Manual / Matic Gearbox)
 // =============================================================================
 function stepDrive(dt) {
   const meta = getCarMeta(gameConfig.carId);
@@ -879,7 +1012,7 @@ function stepDrive(dt) {
 
   state.braking = brake > 0.1 || handbrake;
 
-  // Slipstream drafting behind AI cars recharges NOS fast!
+  // Slipstream drafting behind AI cars
   state.drafting = gameConfig.raceMode !== 'free' && state.speed > 28 && aiCtrl.isDrafting(state);
 
   // NOS / Turbo activation & recharge
@@ -894,18 +1027,50 @@ function stepDrive(dt) {
     state.nos = Math.min(100, state.nos + (baseRegen + driftRegen + draftRegen) * meta.nosMul * dt);
   }
 
+  // Slight weather grip adjustments for authentic driving feel
+  const weatherGrip =
+    gameConfig.weather === 'snow' ? 0.84 :
+    gameConfig.weather === 'rain' ? 0.90 : 1.0;
+
+  const curKmh = Math.abs(state.speed) * 3.6;
   const baseMaxMs = meta.maxSpeedKmh / 3.6;
-  const maxMs = state.nosActive ? (meta.nosSpeedKmh / 3.6) : baseMaxMs;
+  let maxMs = state.nosActive ? (meta.nosSpeedKmh / 3.6) : baseMaxMs;
   const effectiveThrottle = state.nosActive ? Math.max(1, throttle) : throttle;
 
-  // Smooth steering scaled by car handling
-  const targetSteer = steerInput * Math.max(0.32, 1.0 - (Math.abs(state.speed) / (meta.nosSpeedKmh / 3.6)) * 0.62);
-  state.steer += (targetSteer - state.steer) * Math.min(1, dt * 10 * meta.gripMul);
+  // Manual vs Automatic gearbox physics
+  let gearTorqueMul = 1.0;
+  if (gameConfig.transmission === 'manual' && state.speed >= 0) {
+    const gMin = state.gear === 1 ? 0 : GEAR_MAX_KMH[state.gear - 1] * 0.55;
+    const gMax = state.gear === 7
+      ? (state.nosActive ? meta.nosSpeedKmh : meta.maxSpeedKmh)
+      : GEAR_MAX_KMH[state.gear] * (state.nosActive ? 1.06 : 1.0);
+    const gMaxMs = gMax / 3.6;
+    maxMs = Math.min(maxMs, gMaxMs);
 
-  // Longitudinal dynamics (up to 350–360 km/h normal, 440–452 km/h on NOS!)
-  const sr = Math.abs(state.speed) / maxMs;
-  const baseAccel = (state.nosActive ? 29.5 : 16.0) * meta.accelMul;
-  const accel = baseAccel * Math.max(0.32, 1 - 0.62 * sr * sr);
+    state.rpm = Math.max(0.18, Math.min(1.0, (curKmh - gMin * 0.6) / Math.max(25, gMax - gMin * 0.6)));
+    // Punchy lower gears, sluggish if upshifted way too early
+    if (curKmh < gMin * 0.72) gearTorqueMul = 0.45;
+    else gearTorqueMul = 1.18 - (state.gear - 1) * 0.05;
+
+    // Gentle engine braking when over-revved above current gear ceiling
+    if (state.speed > gMaxMs) {
+      state.speed -= Math.min(state.speed - gMaxMs, 18 * dt);
+      gearTorqueMul = 0;
+    }
+  } else {
+    state.gear = autoSpeedToGear(curKmh);
+    const prev = state.gear === 1 ? 0 : GEAR_MAX_KMH[state.gear - 1];
+    state.rpm = Math.max(0.2, Math.min(1.0, (curKmh - prev) / Math.max(25, GEAR_MAX_KMH[state.gear] - prev)));
+  }
+
+  // Smooth steering
+  const targetSteer = steerInput * Math.max(0.32, 1.0 - (Math.abs(state.speed) / (meta.nosSpeedKmh / 3.6)) * 0.62);
+  state.steer += (targetSteer - state.steer) * Math.min(1, dt * 10 * meta.gripMul * weatherGrip);
+
+  // Acceleration / Drag
+  const sr = Math.abs(state.speed) / Math.max(10, maxMs);
+  const baseAccel = (state.nosActive ? 29.5 : 16.0) * meta.accelMul * gearTorqueMul;
+  const accel = baseAccel * Math.max(0.30, 1 - 0.62 * sr * sr);
   if (effectiveThrottle > 0) {
     state.speed += accel * effectiveThrottle * dt;
   } else {
@@ -913,25 +1078,23 @@ function stepDrive(dt) {
     state.speed -= Math.sign(state.speed) * Math.min(Math.abs(state.speed), drag * dt);
   }
 
-  // Softly decay speed above normal max once NOS is released
   if (!state.nosActive && state.speed > baseMaxMs) {
     state.speed -= Math.min(state.speed - baseMaxMs, 11.5 * dt);
   }
 
   if (brake > 0) {
-    if (state.speed > 1.0) state.speed -= 29.0 * brake * dt;
+    if (state.speed > 1.0) state.speed -= 29.0 * weatherGrip * brake * dt;
     else state.speed -= 12.0 * brake * dt;
   }
-  if (handbrake) state.speed *= Math.max(0, 1 - 2.6 * dt);
+  if (handbrake) state.speed *= Math.max(0, 1 - 2.6 * weatherGrip * dt);
   if (state.onGrass && !state.nosActive) state.speed *= Math.max(0, 1 - 0.85 * dt);
 
   state.speed = Math.max(-22, Math.min(meta.nosSpeedKmh / 3.6, state.speed));
   state.topSpeedKmh = Math.max(state.topSpeedKmh, Math.abs(state.speed) * 3.6);
 
-  // Steering turn rate
   const speedFactor = Math.min(1, Math.abs(state.speed) / 14);
   const turnSign = state.speed >= -0.2 ? 1 : -1;
-  const turnRate = state.steer * 1.65 * meta.gripMul * speedFactor * turnSign * (handbrake ? 1.35 : 1.0);
+  const turnRate = state.steer * 1.65 * meta.gripMul * weatherGrip * speedFactor * turnSign * (handbrake ? 1.35 : 1.0);
   state.yaw += turnRate * dt;
 
   state.x += Math.sin(state.yaw) * state.speed * dt;
@@ -963,13 +1126,10 @@ function stepDrive(dt) {
   }
   state.biome = near.biome || track.sectors[near.sector].biome;
 
-  // Progress / lap / sector detection
   if (state.lastTrackDist > track.totalMeters * 0.85 && near.trackDist < track.totalMeters * 0.15) {
     state.lap += 1;
     state.lapTime = 0;
-    if (gameConfig.raceMode !== 'race1') {
-      showToast(`Lap ${state.lap - 1} selesai!`);
-    }
+    if (gameConfig.raceMode !== 'race1') showToast(`Lap ${state.lap - 1} selesai!`);
   } else if (near.sector !== state.lastSector) {
     showToast(`${track.sectors[near.sector].code} • ${track.sectors[near.sector].name}`);
   }
@@ -1031,12 +1191,10 @@ function drawMinimap() {
     ctx.stroke();
   }
 
-  // Start/finish marker
   const sf = track.samples[0];
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(ox + sf.x * s - 2, oz + sf.z * s - 4, 4, 8);
 
-  // AI opponent dots on minimap
   if (gameConfig.raceMode !== 'free') {
     for (const r of aiCtrl.racers) {
       ctx.beginPath();
@@ -1049,7 +1207,6 @@ function drawMinimap() {
     }
   }
 
-  // Player arrow
   const cx = ox + state.x * s;
   const cy = oz + state.z * s;
   ctx.save();
@@ -1115,8 +1272,11 @@ const carLookTarget = new THREE.Vector3();
 function updateHUD(near) {
   const kmh = Math.round(Math.abs(state.speed) * 3.6);
   hudSpeed.textContent = kmh;
-  hudGear.textContent = speedToGear(kmh);
-  hudSpeedFill.style.width = `${Math.min(100, (kmh / 450) * 100).toFixed(1)}%`;
+  hudGear.textContent = state.speed < -0.5 ? 'R' : `G${state.gear}`;
+  const barPct = gameConfig.transmission === 'manual' ? state.rpm * 100 : Math.min(100, (kmh / 450) * 100);
+  hudSpeedFill.style.width = `${Math.max(0, Math.min(100, barPct)).toFixed(1)}%`;
+  const needShift = gameConfig.transmission === 'manual' && state.gear < 7 && state.rpm > 0.9;
+  hudShiftHint.classList.toggle('hidden', !needShift);
 
   hudNosPct.textContent = `${Math.round(state.nos)}%`;
   hudNosFill.style.width = `${Math.max(0, Math.min(100, state.nos)).toFixed(1)}%`;
@@ -1207,15 +1367,13 @@ function animate(now) {
     orbit.update();
   }
 
-  // Smooth NOS intensity blend for shader, bloom & FOV
   state.nosAmount += ((state.nosActive ? 1 : 0) - state.nosAmount) * (1 - Math.exp(-9 * frameDt));
 
-  // Glue car cleanly to exact continuous road segment (zero stair-step lag or bounce!)
   const speedNorm = Math.min(1, Math.abs(state.speed) / MAX_SPEED_MS);
   const targetPitch = -Math.asin(Math.max(-0.35, Math.min(0.35, near.ty || 0)));
   const targetRoll = (near.banking || 0) * 0.7;
-  const suspDamp = 1 - Math.exp(-14 * frameDt);
-  state.smoothY = state.y; // exact surface match now that segment projection is continuous!
+  const suspDamp = 1 - Math.exp(-18 * frameDt);
+  state.smoothY += (state.y - state.smoothY) * suspDamp;
   state.smoothPitch += (targetPitch - state.smoothPitch) * suspDamp;
   state.smoothRoll += (targetRoll - state.smoothRoll) * suspDamp;
 
@@ -1227,11 +1385,9 @@ function animate(now) {
     playerCar.setState(state.steer * 0.55, state.wheelSpin, state.braking, speedNorm, state.nosActive, elapsed);
   }
 
-  // Update world & particles
   worldBundle.update(frameDt, mode === 'orbit' ? null : state);
   particles.update(frameDt, state, camera);
 
-  // Update synthesized audio
   sound.update({
     active: appPhase === 'racing' && mode === 'drive',
     speedKmh: Math.abs(state.speed) * 3.6,
@@ -1240,7 +1396,6 @@ function animate(now) {
     throttle: throttleOn,
   });
 
-  // Camera logic
   if (appPhase === 'menu') {
     menuOrbitAngle += frameDt * 0.22;
     const radius = 10.6;
@@ -1252,7 +1407,7 @@ function animate(now) {
     camera.position.set(gx, state.smoothY + 2.85 + Math.sin(elapsed * 0.4) * 0.14, gz);
     camera.fov = THREE.MathUtils.lerp(camera.fov, 44, 0.08);
     camera.updateProjectionMatrix();
-    camera.lookAt(targetX, state.smoothY - 0.45, targetZ);
+    camera.lookAt(targetX, state.smoothY - 0.55, targetZ);
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = false));
   } else if (mode !== 'orbit' && appPhase !== 'orbit_preview') {
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = true));
@@ -1265,19 +1420,17 @@ function animate(now) {
     if (camMode === 'chase') {
       const isPortrait = window.innerHeight > window.innerWidth;
       const dist = (isPortrait ? 13.0 : 10.2) + speedNorm * 2.2 + state.nosAmount * 1.4;
-      const pitchSlope = Math.sin(-state.smoothPitch);
-      const camH = (isPortrait ? 5.0 : 4.0) + speedNorm * 0.35 - pitchSlope * 5.2;
+      const camH = (isPortrait ? 5.0 : 4.0) + speedNorm * 0.35 - (near.ty || 0) * 5.2;
       carTargetPos.set(state.x - fwdX * dist + sx, state.smoothY + camH + sy, state.z - fwdZ * dist);
-      carLookTarget.set(state.x + fwdX * 18, state.smoothY + (isPortrait ? 1.0 : 1.5) + pitchSlope * 14, state.z + fwdZ * 18);
+      carLookTarget.set(state.x + fwdX * 18, state.smoothY + (isPortrait ? 1.0 : 1.5) + (near.ty || 0) * 14, state.z + fwdZ * 18);
       camera.fov = THREE.MathUtils.lerp(
         camera.fov,
         (isPortrait ? 66 : 60) + speedNorm * 13 + state.nosAmount * 12,
         1 - Math.exp(-7 * frameDt)
       );
     } else if (camMode === 'hood') {
-      const pitchSlope = Math.sin(-state.smoothPitch);
       carTargetPos.set(state.x + fwdX * 0.65, state.smoothY + 1.56, state.z + fwdZ * 0.65);
-      carLookTarget.set(state.x + fwdX * 42, state.smoothY + 1.35 + pitchSlope * 32, state.z + fwdZ * 42);
+      carLookTarget.set(state.x + fwdX * 42, state.smoothY + 1.35 + (near.ty || 0) * 28, state.z + fwdZ * 42);
       camera.fov = THREE.MathUtils.lerp(
         camera.fov,
         68 + speedNorm * 12 + state.nosAmount * 10,
@@ -1325,32 +1478,23 @@ window.__CIRCUIT__ = {
   getStats: () => ({
     appPhase,
     carsLoaded,
+    carCount: CARS.length,
+    mapCount: MAPS.length,
     carId: gameConfig.carId,
     raceMode: gameConfig.raceMode,
+    transmission: gameConfig.transmission,
+    gear: state.gear,
+    timeOfDay: gameConfig.timeOfDay,
+    weather: gameConfig.weather,
     difficulty: gameConfig.difficulty,
     aiCount: aiCtrl.racers.length,
     nosPct: Math.round(state.nos),
     nosActive: state.nosActive,
     speedKmh: Math.round(Math.abs(state.speed) * 3.6),
-    carY: Number(state.smoothY.toFixed(3)),
-    camY: Number(camera.position.y.toFixed(3)),
-    pitch: Number(state.smoothPitch.toFixed(4)),
-    segIdx: lastNear.index,
-    segT: Number((lastNear.t || 0).toFixed(3)),
     sector: track.sectors[state.lastSector].code,
     totalKm: Number(track.totalKm.toFixed(2)),
     mode,
     camMode,
-    worldCounts: {
-      trees: worldBundle.treeCount,
-      spruce: worldBundle.spruceCount,
-      snowSpruce: worldBundle.snowSpruceCount,
-      oaks: worldBundle.oakCount,
-      grass: worldBundle.grassCount,
-      palms: worldBundle.palmCount,
-      rocks: worldBundle.rockCount,
-      grandstands: worldBundle.grandstandCount,
-    },
   }),
   selectPlayerCar,
   startRace,
@@ -1358,6 +1502,9 @@ window.__CIRCUIT__ = {
   openOrbitPreview,
   setMode,
   setCameraMode,
+  setEnvironment: applyEnvironment,
+  setTransmission: applyTransmission,
+  shiftGear,
   teleportToSample,
   skipCountdownAndBoost: () => {
     clearCountdown();
@@ -1365,16 +1512,17 @@ window.__CIRCUIT__ = {
     input.gas = true;
     input.nos = true;
     state.speed = 82;
+    state.gear = 6;
   },
   stopInputs: () => {
     input.gas = false;
     input.nos = false;
     input.brake = false;
   },
-  setRain: (enabled) => applyWeather(enabled ? 'rain' : 'clear'),
 };
 
-buildCarSelectionUI();
+applyEnvironment('sunset', 'clear');
+applyTransmission('auto');
 placePlayerAtStart();
-preloadAllCars();
+initCatalogsAndCars();
 requestAnimationFrame(animate);
