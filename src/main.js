@@ -14,10 +14,10 @@ import {
   ROAD_WIDTH,
   BARRIER_OFFSET,
   MAX_SPEED_MS,
-} from './trackData.js?v=16';
-import { buildCircuitWorld } from './sceneBuilder.js?v=16';
-import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=16';
-import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=16';
+} from './trackData.js?v=17';
+import { buildCircuitWorld } from './sceneBuilder.js?v=17';
+import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=17';
+import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=17';
 import { createAiController, DIFFICULTY_CFG } from './aiRacers.js';
 import { createSoundEngine } from './audio.js';
 import { createParticleSystem } from './particles.js';
@@ -52,8 +52,16 @@ if (race1PillBtn) race1PillBtn.textContent = `1 Lap (${track.totalKm.toFixed(1)}
 // DOM refs
 const viewport = document.getElementById('viewport');
 const fallbackCanvas = document.getElementById('fallback-canvas');
+const minimapWrap = document.getElementById('minimap-wrap');
 const minimapCanvas = document.getElementById('minimap');
 const minimapCtx = minimapCanvas.getContext('2d');
+const btnMinimapMode = document.getElementById('btn-minimap-mode');
+const btnMinimapShow = document.getElementById('btn-minimap-show');
+const menuSetupDrawer = document.getElementById('menu-setup-drawer');
+const btnMenuSettings = document.getElementById('btn-menu-settings');
+const btnDrawerClose = document.getElementById('btn-drawer-close');
+const btnDrawerDone = document.getElementById('btn-drawer-done');
+const menuQuickSummary = document.getElementById('menu-quick-summary');
 const aiLabelsEl = document.getElementById('ai-labels');
 const loadingPill = document.getElementById('loading-pill');
 
@@ -462,6 +470,7 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
     p.classList.toggle('active', p.dataset.weather === activeVal);
     p.classList.toggle('locked', mpActive && mp.isGuest());
   });
+  updateQuickSummary();
 }
 
 function applyTransmission(next) {
@@ -479,6 +488,7 @@ function applyTransmission(next) {
     state.gear = autoSpeedToGear(Math.abs(state.speed) * 3.6);
     hudShiftHint.classList.add('hidden');
   }
+  updateQuickSummary();
 }
 
 function buildMapSelectionUI() {
@@ -524,6 +534,37 @@ function buildCarSelectionUI() {
   updateMenuCarUI();
 }
 
+const MINIMAP_MODES = ['full', 'follow', 'zoom', 'hidden'];
+const MINIMAP_LABELS = { full: 'Full', follow: 'Ikuti', zoom: 'Zoom', hidden: 'Sembunyi' };
+let minimapMode = localStorage.getItem('apexia_minimap') || 'full';
+if (!MINIMAP_MODES.includes(minimapMode)) minimapMode = 'full';
+
+function applyMinimapMode(next, toast = false) {
+  minimapMode = MINIMAP_MODES.includes(next) ? next : 'full';
+  localStorage.setItem('apexia_minimap', minimapMode);
+  const hidden = minimapMode === 'hidden';
+  minimapWrap.classList.toggle('hidden', hidden);
+  btnMinimapShow.classList.toggle('hidden', !hidden);
+  btnMinimapMode.textContent = MINIMAP_LABELS[minimapMode];
+  if (toast) showToast(`Peta: ${MINIMAP_LABELS[minimapMode]}`);
+  if (!hidden) drawMinimap();
+}
+
+function cycleMinimapMode() {
+  const next = MINIMAP_MODES[(MINIMAP_MODES.indexOf(minimapMode) + 1) % MINIMAP_MODES.length];
+  applyMinimapMode(next, true);
+}
+
+function updateQuickSummary() {
+  if (!menuQuickSummary) return;
+  const activeMap = getMapMeta(track.mapId);
+  const modeShort = gameConfig.raceMode === 'sprint' ? `Sprint ${SPRINT_KM}km` :
+    gameConfig.raceMode === 'race1' ? '1 Lap' : 'Free Drive';
+  const transShort = gameConfig.transmission === 'manual' ? 'Manual' : 'Matic';
+  const wLabel = gameConfig.weatherMode === 'dynamic' ? 'Dinamis' : WEATHER_LABELS[gameConfig.weather];
+  menuQuickSummary.textContent = `${activeMap.name} • ${modeShort} • ${transShort} • ${TIME_LABELS[gameConfig.timeOfDay]} • ${wLabel}`;
+}
+
 function updateMenuCarUI() {
   const meta = getCarMeta(gameConfig.carId);
   document.documentElement.style.setProperty('--car-accent', meta.accent);
@@ -545,6 +586,7 @@ function updateMenuCarUI() {
     'Free Drive • Jelajah Bebas';
   startSubLabel.textContent = modeLabel;
   diffGroup.style.opacity = gameConfig.raceMode === 'free' ? '0.45' : '1';
+  updateQuickSummary();
 }
 
 function setupGridModels() {
@@ -655,6 +697,7 @@ const state = {
   slipYaw: 0,
   onHazard: false,
   onGrass: false,
+  offRoadTime: 0,
   sparkCooldown: 0,
   nos: 100,
   nosActive: false,
@@ -709,6 +752,10 @@ window.addEventListener('keydown', (e) => {
     applyTransmission(gameConfig.transmission === 'manual' ? 'auto' : 'manual');
     showToast(`Transmisi: ${gameConfig.transmission === 'manual' ? 'Manual (Q/E)' : 'Otomatis (Matic)'}`);
   } else if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (!menuSetupDrawer.classList.contains('hidden')) {
+      menuSetupDrawer.classList.add('hidden');
+      return;
+    }
     if (!controlsModal.classList.contains('hidden')) {
       controlsModal.classList.add('hidden');
       return;
@@ -716,6 +763,9 @@ window.addEventListener('keydown', (e) => {
     if (appPhase === 'racing' || appPhase === 'countdown') pauseGame();
     else if (appPhase === 'paused') resumeGame();
     else if (appPhase === 'orbit_preview') showMainMenu();
+  } else if ((e.code === 'KeyV' || e.code === 'Tab') && appPhase === 'racing') {
+    e.preventDefault();
+    cycleMinimapMode();
   } else if (e.code === 'KeyR' && (appPhase === 'racing' || appPhase === 'finished')) {
     startRace();
   } else if (e.code === 'KeyF') {
@@ -820,6 +870,7 @@ function placePlayerAtStart() {
   state.slipYaw = 0;
   state.onHazard = false;
   state.onGrass = false;
+  state.offRoadTime = 0;
   state.nos = 100;
   state.nosActive = false;
   state.nosAmount = 0;
@@ -1536,13 +1587,29 @@ document.getElementById('finish-retry').addEventListener('click', startRace);
 document.getElementById('finish-menu').addEventListener('click', showMainMenu);
 
 minimapCanvas.addEventListener('click', (e) => {
-  if (gameConfig.raceMode !== 'free' && mode !== 'orbit') return;
+  if (minimapMode !== 'full' || (gameConfig.raceMode !== 'free' && mode !== 'orbit')) return;
   const rect = minimapCanvas.getBoundingClientRect();
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
   const { ox, oz, s } = getMinimapTransform(rect.width, rect.height);
   const near = track.findNearest((mx - ox) / s, (my - oz) / s);
   teleportToSample(near.index);
+});
+
+btnMinimapMode.addEventListener('click', () => { sound.unlock(); cycleMinimapMode(); });
+btnMinimapShow.addEventListener('click', () => { sound.unlock(); cycleMinimapMode(); });
+
+btnMenuSettings.addEventListener('click', () => {
+  sound.unlock();
+  menuSetupDrawer.classList.remove('hidden');
+});
+btnDrawerClose.addEventListener('click', () => menuSetupDrawer.classList.add('hidden'));
+btnDrawerDone.addEventListener('click', () => {
+  menuSetupDrawer.classList.add('hidden');
+  updateQuickSummary();
+});
+menuSetupDrawer.addEventListener('click', (e) => {
+  if (e.target === menuSetupDrawer) menuSetupDrawer.classList.add('hidden');
 });
 
 // =============================================================================
@@ -1668,7 +1735,17 @@ function stepDrive(dt) {
     state.brakeHold = Math.max(0, state.brakeHold - dt * 4.5);
   }
   if (handbrake) state.speed *= Math.max(0, 1 - (1.35 * weatherGrip) * dt);
-  if (state.onGrass && !state.nosActive) state.speed *= Math.max(0, 1 - 0.85 * dt);
+  // Smooth gradual off-road deceleration (ramps gently over ~1.8s based on dirt depth — never an abrupt slam!)
+  if (state.onGrass) {
+    state.offRoadTime = Math.min(1.0, state.offRoadTime + dt * 0.56);
+    if (!state.nosActive && state.speed > 18) {
+      const offDepth = Math.max(0.25, Math.min(1.0, (lastNear.absDist - ROAD_WIDTH * 0.5) / 5.5));
+      const dirtDrag = (0.09 + 0.34 * state.offRoadTime) * offDepth;
+      state.speed *= Math.max(0, 1 - dirtDrag * dt);
+    }
+  } else {
+    state.offRoadTime = Math.max(0, state.offRoadTime - dt * 2.2);
+  }
 
   state.speed = Math.max(-22, Math.min(meta.nosSpeedKmh / 3.6, state.speed));
   state.topSpeedKmh = Math.max(state.topSpeedKmh, Math.abs(state.speed) * 3.6);
@@ -1769,7 +1846,7 @@ function stepDrive(dt) {
 // 8. Minimap & Floating AI Tags
 // =============================================================================
 function getMinimapTransform(w, h) {
-  const pad = 10;
+  const pad = 12;
   const s = Math.min((w - pad * 2) / track.bounds.width, (h - pad * 2) / track.bounds.depth);
   const ox = w * 0.5 - ((track.bounds.minX + track.bounds.maxX) * 0.5) * s;
   const oz = h * 0.5 - ((track.bounds.minZ + track.bounds.maxZ) * 0.5) * s;
@@ -1777,109 +1854,153 @@ function getMinimapTransform(w, h) {
 }
 
 function drawMinimap() {
+  if (minimapMode === 'hidden') return;
   const w = minimapCanvas.width;
   const h = minimapCanvas.height;
   const ctx = minimapCtx;
   ctx.clearRect(0, 0, w, h);
 
+  const isFollow = minimapMode === 'follow' || minimapMode === 'zoom';
+  const fx = Math.sin(state.yaw);
+  const fz = Math.cos(state.yaw);
+  const rx = -fz;
+  const rz = fx;
+  const followScale = minimapMode === 'zoom' ? Math.min(w, h) / 760 : Math.min(w, h) / 1900;
   const { ox, oz, s } = getMinimapTransform(w, h);
+
+  const toScreen = (wx, wz) => {
+    if (!isFollow) return [ox + wx * s, oz + wz * s];
+    const dx = wx - state.x;
+    const dz = wz - state.z;
+    return [w * 0.5 + (dx * rx + dz * rz) * followScale, h * 0.5 - (dx * fx + dz * fz) * followScale];
+  };
+
+  ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Subtle swamp basin + winding river overlay for valley maps (Map 2)
-  if (track.isValleyMap) {
-    const b = track.bounds;
-    ctx.save();
-    ctx.fillStyle = 'rgba(101, 130, 48, 0.28)';
+  if (isFollow) {
+    const r = Math.min(w, h) * 0.47;
     ctx.beginPath();
-    ctx.ellipse(
-      ox + (b.minX + b.width * 0.14) * s,
-      oz + (b.minZ + b.depth * 0.45) * s,
-      b.width * 0.19 * s,
-      b.depth * 0.42 * s,
-      -0.08, 0, Math.PI * 2
-    );
-    ctx.fill();
-    if (track.riverPoints && track.riverPoints.length > 1) {
-      ctx.beginPath();
-      track.riverPoints.forEach((rp, idx) => {
-        const rx = ox + rp.x * s, ry = oz + rp.z * s;
-        if (idx === 0) ctx.moveTo(rx, ry); else ctx.lineTo(rx, ry);
-      });
-      ctx.strokeStyle = 'rgba(6, 182, 212, 0.72)';
-      ctx.lineWidth = 4.2;
-      ctx.stroke();
-    }
+    ctx.arc(w * 0.5, h * 0.5, r, 0, Math.PI * 2);
+    ctx.clip();
+  }
+
+  // Subtle swamp basin + winding river overlay for valley maps (Map 2)
+  if (track.isValleyMap && track.riverPoints && track.riverPoints.length > 1) {
+    ctx.save();
+    ctx.beginPath();
+    track.riverPoints.forEach((rp, idx) => {
+      const [px, py] = toScreen(rp.x, rp.z);
+      if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.strokeStyle = 'rgba(6, 182, 212, 0.55)';
+    ctx.lineWidth = isFollow ? (minimapMode === 'zoom' ? 12 : 7) : 4.2;
+    ctx.stroke();
     ctx.restore();
   }
 
+  const haloW = isFollow ? (minimapMode === 'zoom' ? 11.5 : 8.5) : 7.8;
+  const roadW = isFollow ? (minimapMode === 'zoom' ? 6.2 : 4.4) : 3.6;
+
+  // High-contrast dark halo pass (guarantees crystal clarity WITHOUT any box/border!)
   ctx.beginPath();
   for (let i = 0; i < track.count; i += 2) {
     const pt = track.samples[i];
-    const x = ox + pt.x * s, y = oz + pt.z * s;
+    const [x, y] = toScreen(pt.x, pt.z);
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.closePath();
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 6.5;
+  ctx.strokeStyle = 'rgba(4, 8, 16, 0.85)';
+  ctx.lineWidth = haloW;
   ctx.stroke();
 
+  // Vibrant sector-colored road ribbon pass
   for (let i = 0; i < track.count; i += 2) {
     const a = track.samples[i];
     const b = track.samples[(i + 2) % track.count];
+    const [ax, ay] = toScreen(a.x, a.z);
+    const [bx, by] = toScreen(b.x, b.z);
+    if (isFollow && (Math.abs(ax - w * 0.5) > w * 0.8 && Math.abs(bx - w * 0.5) > w * 0.8)) continue;
+    if (isFollow && (Math.abs(ay - h * 0.5) > h * 0.8 && Math.abs(by - h * 0.5) > h * 0.8)) continue;
     ctx.beginPath();
-    ctx.moveTo(ox + a.x * s, oz + a.z * s);
-    ctx.lineTo(ox + b.x * s, oz + b.z * s);
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
     ctx.strokeStyle = track.sectors[a.sector].color;
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = roadW;
     ctx.stroke();
   }
 
+  // Crisp Start/Finish marker bar
   const sf = track.samples[0];
+  const [sfx, sfy] = toScreen(sf.x, sf.z);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(ox + sf.x * s - 2, oz + sf.z * s - 4, 4, 8);
+  ctx.strokeStyle = '#080d17';
+  ctx.lineWidth = 1.4;
+  ctx.fillRect(sfx - 2.5, sfy - 4.5, 5, 9);
+  ctx.strokeRect(sfx - 2.5, sfy - 4.5, 5, 9);
 
   if (gameConfig.raceMode !== 'free') {
     if (!mpActiveRace || mp.getFillAi()) {
       for (const r of aiCtrl.racers) {
+        const [ax, ay] = toScreen(r.x, r.z);
         ctx.beginPath();
-        ctx.arc(ox + r.x * s, oz + r.z * s, 3.2, 0, Math.PI * 2);
+        ctx.arc(ax, ay, isFollow ? 4.4 : 3.6, 0, Math.PI * 2);
         ctx.fillStyle = r.accent;
         ctx.fill();
         ctx.strokeStyle = '#080d17';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.4;
         ctx.stroke();
       }
     }
     if (mpActiveRace) {
       for (const rp of remotePeers.values()) {
+        const [px, py] = toScreen(rp.x, rp.z);
         ctx.beginPath();
-        ctx.arc(ox + rp.x * s, oz + rp.z * s, 4.2, 0, Math.PI * 2);
+        ctx.arc(px, py, 4.8, 0, Math.PI * 2);
         ctx.fillStyle = rp.accent;
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
       }
     }
   }
 
-  const cx = ox + state.x * s;
-  const cy = oz + state.z * s;
+  // Player heading chevron (points straight UP in Follow/Zoom, true heading in Full!)
+  const [cx, cy] = isFollow ? [w * 0.5, h * 0.5] : toScreen(state.x, state.z);
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(state.yaw);
+  if (!isFollow) ctx.rotate(-state.yaw + Math.PI);
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = '#ef4444';
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 2.0;
   ctx.beginPath();
-  ctx.moveTo(0, 6);
-  ctx.lineTo(-4, -4);
-  ctx.lineTo(4, -4);
+  ctx.moveTo(0, -7.5);
+  ctx.lineTo(-5.2, 5.2);
+  ctx.lineTo(0, 2.4);
+  ctx.lineTo(5.2, 5.2);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.restore();
+
+  ctx.restore();
+
+  // Subtle floating North tick on circular follow/zoom radar
+  if (isFollow) {
+    const r = Math.min(w, h) * 0.45;
+    const nx = w * 0.5 + (0 * rx + (-1) * rz) * r;
+    const ny = h * 0.5 - (0 * fx + (-1) * fz) * r;
+    ctx.font = '800 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+    ctx.lineWidth = 3;
+    ctx.strokeText('N', nx, ny);
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillText('N', nx, ny);
+  }
 }
 
 const projVec = new THREE.Vector3();
@@ -2250,6 +2371,7 @@ window.__CIRCUIT__ = {
   setEnvironment: applyEnvironment,
   setTransmission: applyTransmission,
   setGraphics: applyGraphics,
+  setMinimapMode: applyMinimapMode,
   shiftGear,
   triggerWrongWayTest: () => {
     state.yaw += Math.PI;
@@ -2282,6 +2404,7 @@ window.__CIRCUIT__ = {
 applyGraphics(gameConfig.graphics);
 applyEnvironment('sunset', 'clear');
 applyTransmission('auto');
+applyMinimapMode(minimapMode);
 syncFullscreenLabels();
 placePlayerAtStart();
 initCatalogsAndCars();

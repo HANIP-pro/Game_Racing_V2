@@ -87,14 +87,15 @@
 
       <!-- Bottom Row -->
       <div class="bottom-row">
-        <div class="minimap-wrap glass interactive">
+        <div class="minimap-wrap frameless interactive" id="minimap-wrap">
           <div class="minimap-header">
-            <span id="hud-sector">S1 • Hutan</span>
-            <span id="hud-elev">18 m</span>
+            <span class="minimap-meta"><span id="hud-sector">S1 • Hutan</span> <span id="hud-elev">18 m</span></span>
+            <button type="button" class="mm-mode-btn" id="btn-minimap-mode" title="Ganti mode peta (V / Tab)">Full</button>
           </div>
-          <canvas id="minimap" width="204" height="132" title="Klik lintasan untuk teleportasi (Free Drive)"></canvas>
+          <canvas id="minimap" width="212" height="156" title="Klik lintasan untuk teleportasi (Free Drive)"></canvas>
           <div class="sector-pills" id="sector-pills" aria-label="Lompat ke sektor"></div>
         </div>
+        <button type="button" class="mm-restore-btn hidden interactive" id="btn-minimap-show" title="Tampilkan peta (V / Tab)">🗺 Peta</button>
 
         <!-- Frameless Floating Speedometer Gauge + NOS Bar (NO Box!) -->
         <div class="telemetry-wrap frameless" id="telemetry-panel">
@@ -152,99 +153,132 @@
       </div>
     </div>
 
-    <!-- Main Menu Overlay (Live 3D Grid Showroom Behind!) -->
+    <!-- Main Menu Overlay (Clean, Familiar Forza/Asphalt Layout — Live 3D Hero Center!) -->
     <div class="menu-overlay" id="menu-overlay" role="dialog" aria-modal="true" aria-labelledby="menu-title">
       <div class="menu-top">
         <div class="menu-brand">
           <div class="menu-kicker">
             <span class="brand-dot" aria-hidden="true"></span>
-            <span>MULTI-BIOME 3D CIRCUIT • 30 KM</span>
+            <span>APEXIA RACING 3D</span>
           </div>
           <h2 id="menu-title" class="menu-title">APEXIA<span>GRAND ENDURANCE</span></h2>
           <p class="menu-sub" id="menu-track-info">5 mobil 3D GLB siap di grid • NOS Turbo • 4 Lawan AI</p>
         </div>
         <div class="menu-links">
-          <button type="button" class="menu-link menu-link-mp glass" id="menu-mp-btn">🌐 Mabar (Online)</button>
-          <a href="./showroom.html" class="menu-link glass">Showroom 3D</a>
-          <button type="button" class="menu-link glass" id="menu-controls-btn">Kontrol</button>
-          <button type="button" class="menu-link glass" id="menu-orbit-btn">Preview Peta</button>
-          <button type="button" class="menu-link glass" id="menu-fullscreen-btn">⛶ Layar Penuh</button>
+          <button type="button" class="menu-link menu-link-mp glass" id="menu-mp-btn">🌐 Mabar</button>
+          <button type="button" class="menu-link glass" id="menu-fullscreen-btn" title="Layar Penuh (F)">⛶ Full</button>
         </div>
       </div>
 
-      <div class="menu-bottom">
-        <!-- Car Selector + Live Stats -->
-        <div class="menu-panel glass">
+      <!-- Clean Bottom Dock: Car Strip + Primary Play Button + Settings Toggle -->
+      <div class="menu-bottom menu-dock">
+        <div class="dock-cars">
           <div class="panel-row-head">
-            <span class="panel-label">PILIH MOBIL</span>
+            <span class="panel-label">GARASI</span>
             <span class="car-selected-tag" id="menu-car-tag">Hypercar Wedge</span>
           </div>
           <div class="car-grid" id="menu-car-grid" role="radiogroup" aria-label="Pilih mobil balap"></div>
-          <div class="car-stats-row" id="menu-car-stats">
-            <div class="stat-item"><span>Kecepatan</span><div class="stat-track"><div class="stat-bar" id="stat-speed"></div></div></div>
-            <div class="stat-item"><span>Akselerasi</span><div class="stat-track"><div class="stat-bar" id="stat-accel"></div></div></div>
-            <div class="stat-item"><span>Handling</span><div class="stat-track"><div class="stat-bar" id="stat-handling"></div></div></div>
-            <div class="stat-item"><span>NOS Turbo</span><div class="stat-track"><div class="stat-bar stat-nos" id="stat-nos"></div></div></div>
-          </div>
         </div>
 
-        <!-- Race Setup & Start CTA -->
-        <div class="menu-side">
-          <div class="menu-panel glass setup-panel">
-            <div class="setup-group" id="map-group">
-              <span class="panel-label">PETA SIRKUIT</span>
-              <div class="pill-group one-col" id="map-pills"></div>
+        <div class="dock-actions">
+          <div class="quick-summary" id="menu-quick-summary">Sprint • Matic • Sore • Cerah</div>
+          <div class="dock-btn-row">
+            <button type="button" class="menu-secondary-btn glass" id="btn-menu-settings">⚙ Setelan</button>
+            <button type="button" class="start-btn" id="btn-start-race">
+              <span class="start-text">MULAI</span>
+              <span class="start-sub" id="start-sub-label">Sprint Sektor • vs 4 AI</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Settings & Circuit Drawer (All Detailed Options Neatly Organized!) -->
+      <div class="menu-drawer-backdrop hidden" id="menu-setup-drawer" role="dialog" aria-modal="true" aria-label="Setelan Balap dan Sirkuit">
+        <div class="menu-drawer glass">
+          <div class="drawer-head">
+            <div>
+              <h3>Setelan Balap &amp; Garasi</h3>
+              <p class="drawer-sub">Atur sirkuit, mode, cuaca, grafis &amp; transmisi sebelum balap</p>
             </div>
-            <div class="setup-group">
-              <span class="panel-label">MODE &amp; TRANSMISI</span>
-              <div class="pill-group" id="mode-pills">
-                <button type="button" class="pill active" data-mode="sprint">Sprint 6 km</button>
-                <button type="button" class="pill" data-mode="race1">1 Lap (30 km)</button>
-                <button type="button" class="pill" data-mode="free">Free Drive</button>
+            <button type="button" class="mp-close" id="btn-drawer-close" aria-label="Tutup setelan">✕</button>
+          </div>
+
+          <div class="drawer-grid">
+            <div class="drawer-col">
+              <div class="setup-group" id="map-group">
+                <span class="panel-label">PETA SIRKUIT</span>
+                <div class="pill-group one-col" id="map-pills"></div>
               </div>
-              <div class="pill-group two-col" id="trans-pills">
-                <button type="button" class="pill active" data-trans="auto">Otomatis (Matic)</button>
-                <button type="button" class="pill" data-trans="manual">Manual (Q / E)</button>
+              <div class="setup-group">
+                <span class="panel-label">MODE BALAP</span>
+                <div class="pill-group" id="mode-pills">
+                  <button type="button" class="pill active" data-mode="sprint">Sprint 6 km</button>
+                  <button type="button" class="pill" data-mode="race1">1 Lap (30 km)</button>
+                  <button type="button" class="pill" data-mode="free">Free Drive</button>
+                </div>
+              </div>
+              <div class="setup-group">
+                <span class="panel-label">TRANSMISI &amp; KESULITAN AI</span>
+                <div class="pill-group two-col" id="trans-pills">
+                  <button type="button" class="pill active" data-trans="auto">Otomatis (Matic)</button>
+                  <button type="button" class="pill" data-trans="manual">Manual (Q / E)</button>
+                </div>
+                <div class="diff-wrap" id="diff-group">
+                  <div class="pill-group diff-inner" id="diff-pills">
+                    <button type="button" class="pill" data-diff="easy">Santai</button>
+                    <button type="button" class="pill active" data-diff="pro">Pro</button>
+                    <button type="button" class="pill" data-diff="extreme">Ekstrem</button>
+                  </div>
+                </div>
               </div>
             </div>
-            <div class="setup-group" id="diff-group">
-              <span class="panel-label">KESULITAN AI</span>
-              <div class="pill-group" id="diff-pills">
-                <button type="button" class="pill" data-diff="easy">Santai</button>
-                <button type="button" class="pill active" data-diff="pro">Pro</button>
-                <button type="button" class="pill" data-diff="extreme">Ekstrem</button>
+
+            <div class="drawer-col">
+              <div class="setup-group">
+                <span class="panel-label">WAKTU</span>
+                <div class="pill-group four-col" id="time-pills">
+                  <button type="button" class="pill" data-time="morning">Pagi</button>
+                  <button type="button" class="pill" data-time="noon">Siang</button>
+                  <button type="button" class="pill active" data-time="sunset">Sore</button>
+                  <button type="button" class="pill" data-time="night">Malam</button>
+                </div>
               </div>
-            </div>
-            <div class="setup-group">
-              <span class="panel-label">WAKTU</span>
-              <div class="pill-group four-col" id="time-pills">
-                <button type="button" class="pill" data-time="morning">Pagi</button>
-                <button type="button" class="pill" data-time="noon">Siang</button>
-                <button type="button" class="pill active" data-time="sunset">Sore</button>
-                <button type="button" class="pill" data-time="night">Malam</button>
+              <div class="setup-group">
+                <span class="panel-label">CUACA</span>
+                <div class="pill-group five-col" id="weather-pills">
+                  <button type="button" class="pill" data-weather="dynamic" title="Cuaca berubah otomatis per wilayah (terkunci saat balapan)">Dinamis</button>
+                  <button type="button" class="pill active" data-weather="clear">Cerah</button>
+                  <button type="button" class="pill" data-weather="rain">Hujan</button>
+                  <button type="button" class="pill" data-weather="snow">Salju</button>
+                  <button type="button" class="pill" data-weather="fog">Kabut</button>
+                </div>
               </div>
-            </div>
-            <div class="setup-group">
-              <span class="panel-label">CUACA &amp; GRAFIS</span>
-              <div class="pill-group five-col" id="weather-pills">
-                <button type="button" class="pill" data-weather="dynamic" title="Cuaca berubah otomatis per wilayah (terkunci saat balapan)">Dinamis</button>
-                <button type="button" class="pill active" data-weather="clear">Cerah</button>
-                <button type="button" class="pill" data-weather="rain">Hujan</button>
-                <button type="button" class="pill" data-weather="snow">Salju</button>
-                <button type="button" class="pill" data-weather="fog">Kabut</button>
+              <div class="setup-group">
+                <span class="panel-label">KUALITAS GRAFIS</span>
+                <div class="pill-group" id="gfx-pills">
+                  <button type="button" class="pill" data-gfx="low">Rendah</button>
+                  <button type="button" class="pill active" data-gfx="med">Sedang</button>
+                  <button type="button" class="pill" data-gfx="high">Tinggi</button>
+                </div>
               </div>
-              <div class="pill-group" id="gfx-pills">
-                <button type="button" class="pill" data-gfx="low">Grafis Rendah</button>
-                <button type="button" class="pill active" data-gfx="med">Grafis Sedang</button>
-                <button type="button" class="pill" data-gfx="high">Grafis Tinggi</button>
+              <div class="setup-group">
+                <span class="panel-label">STATISTIK MOBIL AKTIF</span>
+                <div class="car-stats-row compact-stats" id="menu-car-stats">
+                  <div class="stat-item"><span>Kecepatan</span><div class="stat-track"><div class="stat-bar" id="stat-speed"></div></div></div>
+                  <div class="stat-item"><span>Akselerasi</span><div class="stat-track"><div class="stat-bar" id="stat-accel"></div></div></div>
+                  <div class="stat-item"><span>Handling</span><div class="stat-track"><div class="stat-bar" id="stat-handling"></div></div></div>
+                  <div class="stat-item"><span>NOS Turbo</span><div class="stat-track"><div class="stat-bar stat-nos" id="stat-nos"></div></div></div>
+                </div>
               </div>
             </div>
           </div>
 
-          <button type="button" class="start-btn" id="btn-start-race">
-            <span class="start-text">MULAI BALAP</span>
-            <span class="start-sub" id="start-sub-label">Sprint Sektor • vs 4 AI</span>
-          </button>
+          <div class="drawer-footer">
+            <a href="./showroom.html" class="menu-link glass">Showroom 3D</a>
+            <button type="button" class="menu-link glass" id="menu-orbit-btn">Preview Peta</button>
+            <button type="button" class="menu-link glass" id="menu-controls-btn">Kontrol</button>
+            <button type="button" class="modal-btn primary drawer-done-btn" id="btn-drawer-done">Selesai</button>
+          </div>
         </div>
       </div>
     </div>
@@ -387,6 +421,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=16"></script>
+  <script type="module" src="./src/main.js?v=17"></script>
 </body>
 </html>
