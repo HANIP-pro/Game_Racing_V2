@@ -14,10 +14,10 @@ import {
   ROAD_WIDTH,
   BARRIER_OFFSET,
   MAX_SPEED_MS,
-} from './trackData.js?v=17';
-import { buildCircuitWorld } from './sceneBuilder.js?v=17';
-import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=17';
-import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=17';
+} from './trackData.js?v=18';
+import { buildCircuitWorld } from './sceneBuilder.js?v=18';
+import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=18';
+import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=18';
 import { createAiController, DIFFICULTY_CFG } from './aiRacers.js';
 import { createSoundEngine } from './audio.js';
 import { createParticleSystem } from './particles.js';
@@ -304,17 +304,35 @@ viewport.addEventListener('webglcontextlost', (e) => {
 // =============================================================================
 // 3. Game Config, Phases & Car/Map Pool (Driven by assets/catalog.json!)
 // =============================================================================
+const savedOr = (k, allowed, fallback) => {
+  const v = localStorage.getItem(k);
+  return allowed.includes(v) ? v : fallback;
+};
+
 const gameConfig = {
   mapId: requestedMapId,
-  carId: 'valkyrie_x',
-  raceMode: 'sprint',      // 'sprint' | 'race1' | 'free'
-  transmission: 'auto',    // 'auto' | 'manual'
-  difficulty: 'pro',       // 'easy' | 'pro' | 'extreme'
-  timeOfDay: 'sunset',     // 'morning' | 'noon' | 'sunset' | 'night'
-  weather: 'clear',        // 'clear' | 'rain' | 'snow' | 'fog'
-  weatherMode: 'manual',   // 'manual' | 'dynamic' (menu-only toggle!)
-  graphics: localStorage.getItem('apexia_gfx') || 'med', // 'low' | 'med' | 'high'
+  carId: localStorage.getItem('apexia_car') || 'valkyrie_x',
+  raceMode: savedOr('apexia_mode', ['sprint', 'race1', 'free'], 'sprint'),
+  transmission: savedOr('apexia_trans', ['auto', 'manual'], 'auto'),
+  difficulty: savedOr('apexia_diff', ['easy', 'pro', 'extreme'], 'pro'),
+  timeOfDay: savedOr('apexia_time', TIME_ORDER, 'sunset'),
+  timeMode: savedOr('apexia_time_mode', ['manual', 'dynamic'], 'manual'),
+  weather: savedOr('apexia_weather', WEATHER_ORDER, 'clear'),
+  weatherMode: savedOr('apexia_weather_mode', ['manual', 'dynamic'], 'manual'),
+  graphics: savedOr('apexia_gfx', ['low', 'med', 'high'], 'med'),
 };
+
+function saveSettings() {
+  localStorage.setItem('apexia_car', gameConfig.carId);
+  localStorage.setItem('apexia_mode', gameConfig.raceMode);
+  localStorage.setItem('apexia_trans', gameConfig.transmission);
+  localStorage.setItem('apexia_diff', gameConfig.difficulty);
+  localStorage.setItem('apexia_time', gameConfig.timeOfDay);
+  localStorage.setItem('apexia_time_mode', gameConfig.timeMode);
+  localStorage.setItem('apexia_weather', gameConfig.weather);
+  localStorage.setItem('apexia_weather_mode', gameConfig.weatherMode);
+  localStorage.setItem('apexia_gfx', gameConfig.graphics);
+}
 
 function resolveRegionWeather(near) {
   if (!near) return 'clear';
@@ -407,26 +425,12 @@ let playerCar = null;
 let carsLoaded = false;
 const aiTagNodes = new Map();
 
-function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig.weather, smooth = false) {
-  gameConfig.timeOfDay = TIME_ORDER.includes(timeOfDay) ? timeOfDay : 'sunset';
-  gameConfig.weather = WEATHER_ORDER.includes(weather) ? weather : 'clear';
-
-  particles.setWeather(gameConfig.weather, !smooth);
-  worldBundle.setEnvironment(gameConfig.timeOfDay, gameConfig.weather, driveFog, smooth);
-
-  // Crisp, WIDE, long-range night headlights (zero blinding bloom glare!)
-  const beamOpacity =
-    gameConfig.timeOfDay === 'night' ? 0.11 :
-    gameConfig.weather === 'fog' ? 0.08 :
-    gameConfig.weather === 'rain' ? 0.05 : 0.025;
-  const spotIntensity =
-    gameConfig.timeOfDay === 'night' ? 24.0 :
-    gameConfig.weather === 'fog' ? 12.0 :
-    gameConfig.weather === 'rain' ? 6.5 : 0.0;
-  const poolOpacity =
-    gameConfig.timeOfDay === 'night' ? 0.28 :
-    gameConfig.weather === 'fog' ? 0.16 :
-    gameConfig.weather === 'rain' ? 0.10 : 0.0;
+function applyHeadlightBlend(nightFactor, weather) {
+  const wf = weather === 'fog' ? 0.65 : weather === 'rain' ? 0.42 : 0.0;
+  const f = Math.max(nightFactor, wf);
+  const beamOpacity = Math.max(0.025, 0.11 * Math.max(nightFactor, wf * 1.1));
+  const spotIntensity = 24.0 * Math.max(nightFactor, weather === 'fog' ? 0.5 : weather === 'rain' ? 0.27 : 0.0);
+  const poolOpacity = 0.28 * f;
   if (playerCar && playerCar.beams) {
     for (const b of playerCar.beams) {
       if (b.material && b.material.uniforms && b.material.uniforms.uOpacity) {
@@ -434,39 +438,53 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
       }
     }
   }
-  if (playerCar && playerCar.headSpot) {
-    playerCar.headSpot.intensity = spotIntensity;
-  }
+  if (playerCar && playerCar.headSpot) playerCar.headSpot.intensity = spotIntensity;
   if (playerCar && playerCar.roadLightPool && playerCar.roadLightPool.material) {
     playerCar.roadLightPool.material.opacity = poolOpacity;
   }
+}
 
-  const isDyn = gameConfig.weatherMode === 'dynamic';
+function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig.weather, smooth = false) {
+  gameConfig.timeOfDay = TIME_ORDER.includes(timeOfDay) ? timeOfDay : 'sunset';
+  gameConfig.weather = WEATHER_ORDER.includes(weather) ? weather : 'clear';
+  saveSettings();
+
+  particles.setWeather(gameConfig.weather, !smooth);
+  worldBundle.setEnvironment(gameConfig.timeOfDay, gameConfig.weather, driveFog, smooth);
+  worldBundle.setDynamicTime(gameConfig.timeMode === 'dynamic', gameConfig.timeMode === 'dynamic' ? gameConfig.timeOfDay : null);
+
+  applyHeadlightBlend(gameConfig.timeOfDay === 'night' ? 1.0 : 0.0, gameConfig.weather);
+
+  const isDynT = gameConfig.timeMode === 'dynamic';
+  const isDynW = gameConfig.weatherMode === 'dynamic';
   const mpActive = typeof mp !== 'undefined' && mp.isActive();
   const mpLockedInGame = typeof mpActiveRace !== 'undefined' && mpActiveRace;
-  const lockTime = mpLockedInGame || (mpActive && mp.isGuest());
-  const lockWeather = isDyn || mpLockedInGame || (mpActive && mp.isGuest());
+  const lockTime = isDynT || mpLockedInGame || (mpActive && mp.isGuest());
+  const lockWeather = isDynW || mpLockedInGame || (mpActive && mp.isGuest());
 
-  btnTime.textContent = TIME_LABELS[gameConfig.timeOfDay];
+  btnTime.textContent = isDynT ? `Auto: ${TIME_LABELS[gameConfig.timeOfDay]}` : TIME_LABELS[gameConfig.timeOfDay];
   btnTime.classList.toggle('locked', lockTime);
-  btnTime.title = lockTime
+  btnTime.title = mpLockedInGame
     ? 'Waktu terkunci selama balapan Mabar (hanya Host di lobby)'
-    : 'Ganti waktu: Pagi / Siang / Sore / Malam';
+    : isDynT
+      ? 'Waktu Dinamis aktif (terkunci saat balapan — ubah di Menu Utama)'
+      : 'Ganti waktu: Pagi / Siang / Sore / Malam';
 
-  btnWeather.textContent = isDyn ? `Auto: ${WEATHER_LABELS[gameConfig.weather]}` : WEATHER_LABELS[gameConfig.weather];
+  btnWeather.textContent = isDynW ? `Auto: ${WEATHER_LABELS[gameConfig.weather]}` : WEATHER_LABELS[gameConfig.weather];
   btnWeather.classList.toggle('locked', lockWeather);
   btnWeather.title = mpLockedInGame
     ? 'Cuaca terkunci selama balapan Mabar'
-    : isDyn
+    : isDynW
       ? 'Cuaca Dinamis per wilayah (terkunci saat balapan — ubah di Menu Utama)'
       : 'Ganti cuaca: Cerah / Hujan / Salju / Kabut';
 
   document.querySelectorAll('#time-pills .pill').forEach((p) => {
-    p.classList.toggle('active', p.dataset.time === gameConfig.timeOfDay);
+    const activeVal = isDynT ? 'dynamic' : gameConfig.timeOfDay;
+    p.classList.toggle('active', p.dataset.time === activeVal);
     p.classList.toggle('locked', mpActive && mp.isGuest());
   });
   document.querySelectorAll('#weather-pills .pill').forEach((p) => {
-    const activeVal = isDyn ? 'dynamic' : gameConfig.weather;
+    const activeVal = isDynW ? 'dynamic' : gameConfig.weather;
     p.classList.toggle('active', p.dataset.weather === activeVal);
     p.classList.toggle('locked', mpActive && mp.isGuest());
   });
@@ -475,6 +493,7 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
 
 function applyTransmission(next) {
   gameConfig.transmission = next === 'manual' ? 'manual' : 'auto';
+  saveSettings();
   btnGearMode.textContent = gameConfig.transmission === 'manual' ? 'Manual' : 'Matic';
   btnGearMode.classList.toggle('active', gameConfig.transmission === 'manual');
   hudTransTag.textContent = gameConfig.transmission === 'manual' ? 'MT' : 'AT';
@@ -503,6 +522,7 @@ function buildMapSelectionUI() {
     btn.addEventListener('click', () => {
       sound.unlock();
       if (m.id === track.mapId) return;
+      saveSettings();
       localStorage.setItem('apexia_map', m.id);
       const nextUrl = new URL(window.location.href);
       nextUrl.searchParams.set('map', m.id);
@@ -561,8 +581,9 @@ function updateQuickSummary() {
   const modeShort = gameConfig.raceMode === 'sprint' ? `Sprint ${SPRINT_KM}km` :
     gameConfig.raceMode === 'race1' ? '1 Lap' : 'Free Drive';
   const transShort = gameConfig.transmission === 'manual' ? 'Manual' : 'Matic';
+  const tLabel = gameConfig.timeMode === 'dynamic' ? `Auto:${TIME_LABELS[gameConfig.timeOfDay]}` : TIME_LABELS[gameConfig.timeOfDay];
   const wLabel = gameConfig.weatherMode === 'dynamic' ? 'Dinamis' : WEATHER_LABELS[gameConfig.weather];
-  menuQuickSummary.textContent = `${activeMap.name} • ${modeShort} • ${transShort} • ${TIME_LABELS[gameConfig.timeOfDay]} • ${wLabel}`;
+  menuQuickSummary.textContent = `${activeMap.name} • ${modeShort} • ${transShort} • ${tLabel} • ${wLabel}`;
 }
 
 function updateMenuCarUI() {
@@ -644,6 +665,7 @@ function setupGridModels() {
 
 function selectPlayerCar(id) {
   gameConfig.carId = id;
+  saveSettings();
   updateMenuCarUI();
   setupGridModels();
   if (typeof mp !== 'undefined' && mp.isActive()) {
@@ -1449,6 +1471,7 @@ document.querySelectorAll('#mode-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
     gameConfig.raceMode = p.dataset.mode;
+    saveSettings();
     document.querySelectorAll('#mode-pills .pill').forEach((x) => x.classList.toggle('active', x === p));
     updateMenuCarUI();
   });
@@ -1465,6 +1488,7 @@ document.querySelectorAll('#diff-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
     gameConfig.difficulty = p.dataset.diff;
+    saveSettings();
     document.querySelectorAll('#diff-pills .pill').forEach((x) => x.classList.toggle('active', x === p));
   });
 });
@@ -1476,7 +1500,15 @@ document.querySelectorAll('#time-pills .pill').forEach((p) => {
       showToast('Hanya pembuat room (Host) yang dapat mengubah waktu');
       return;
     }
-    applyEnvironment(p.dataset.time, gameConfig.weather);
+    const val = p.dataset.time;
+    if (val === 'dynamic') {
+      gameConfig.timeMode = 'dynamic';
+      applyEnvironment(gameConfig.timeOfDay, gameConfig.weather, true);
+      showToast('Waktu Dinamis aktif: Pagi → Siang → Sore → Malam');
+    } else {
+      gameConfig.timeMode = 'manual';
+      applyEnvironment(val, gameConfig.weather);
+    }
     if (mp.isActive() && mp.isHost()) {
       mp.updateHostSettings({
         raceMode: gameConfig.raceMode,
@@ -1541,6 +1573,10 @@ btnHeli.addEventListener('click', () => setCameraMode('heli'));
 btnTime.addEventListener('click', () => {
   if (mpActiveRace || (mp.isActive() && mp.isGuest())) {
     showToast('Waktu terkunci selama balapan Mabar');
+    return;
+  }
+  if (gameConfig.timeMode === 'dynamic') {
+    showToast('Waktu Dinamis terkunci — ubah dari Menu Utama');
     return;
   }
   const next = TIME_ORDER[(TIME_ORDER.indexOf(gameConfig.timeOfDay) + 1) % TIME_ORDER.length];
@@ -2197,6 +2233,15 @@ function animate(now) {
   }
 
   worldBundle.update(frameDt, mode === 'orbit' ? null : state);
+  if (gameConfig.timeMode === 'dynamic' && worldBundle.getDynamicTimeInfo) {
+    const ti = worldBundle.getDynamicTimeInfo();
+    applyHeadlightBlend(ti.nightMix, gameConfig.weather);
+    if (ti.activeKey && ti.activeKey !== gameConfig.timeOfDay) {
+      gameConfig.timeOfDay = ti.activeKey;
+      btnTime.textContent = `Auto: ${TIME_LABELS[ti.activeKey]}`;
+      updateQuickSummary();
+    }
+  }
   particles.update(frameDt, state, camera);
 
   // Smoothly interpolate remote multiplayer players & update their floating name tags
@@ -2401,9 +2446,12 @@ window.__CIRCUIT__ = {
   },
 };
 
+// Hydrate saved mode & difficulty pills so switching maps NEVER resets settings!
+document.querySelectorAll('#mode-pills .pill').forEach((x) => x.classList.toggle('active', x.dataset.mode === gameConfig.raceMode));
+document.querySelectorAll('#diff-pills .pill').forEach((x) => x.classList.toggle('active', x.dataset.diff === gameConfig.difficulty));
 applyGraphics(gameConfig.graphics);
-applyEnvironment('sunset', 'clear');
-applyTransmission('auto');
+applyEnvironment(gameConfig.timeOfDay, gameConfig.weather);
+applyTransmission(gameConfig.transmission);
 applyMinimapMode(minimapMode);
 syncFullscreenLabels();
 placePlayerAtStart();

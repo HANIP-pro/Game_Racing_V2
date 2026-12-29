@@ -563,7 +563,8 @@ function buildGrandstand(length, rows = 6, colorHex = 0x334155) {
 
 function buildPitComplex(sample, timeUniform) {
   const group = new THREE.Group();
-  group.position.set(sample.x - sample.rx * 34, sample.y, sample.z - sample.rz * 34);
+  // Push far outside left guardrail (local +X points toward -right; garage spans [-24, -4] so -52 keeps every wall/roof >= 8m outside BARRIER_OFFSET=18m!)
+  group.position.set(sample.x - sample.rx * 52, sample.y, sample.z - sample.rz * 52);
   group.rotation.y = Math.atan2(sample.tx, sample.tz);
 
   const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42, metalness: 0.28 });
@@ -2293,6 +2294,69 @@ export function buildCircuitWorld(scene, renderer, track) {
     snowDriftMatLow.opacity = 0.82 * smoothSnow;
   }
 
+  const TIME_CYCLE = ['morning', 'noon', 'sunset', 'night'];
+  let dynamicTimeEnabled = false;
+  let dynamicTimePhase = 2.0; // starts at sunset when toggled on
+  const _cA = new THREE.Color();
+  const _cB = new THREE.Color();
+  const _dA = new THREE.Vector3();
+  const _dB = new THREE.Vector3();
+  const lerpHex = (target, hexA, hexB, t) => {
+    _cA.setHex(hexA); _cB.setHex(hexB);
+    target.lerpColors(_cA, _cB, t);
+  };
+  function applyInterpolatedTime(phase, fogObj) {
+    const p = ((phase % 4) + 4) % 4;
+    const iA = Math.floor(p) % 4;
+    const iB = (iA + 1) % 4;
+    const rawT = p - Math.floor(p);
+    const t = rawT * rawT * (3 - 2 * rawT); // smoothstep ease
+    const A = TIME_PRESETS[TIME_CYCLE[iA]];
+    const B = TIME_PRESETS[TIME_CYCLE[iB]];
+
+    _dA.copy(A.sunDir); _dB.copy(B.sunDir);
+    activeSunDir.lerpVectors(_dA, _dB, t).normalize();
+    skyUniforms.uSunDir.value.copy(activeSunDir);
+    lerpHex(skyUniforms.uZenith.value, A.zenith, B.zenith, t);
+    lerpHex(skyUniforms.uMidSky.value, A.midSky, B.midSky, t);
+    lerpHex(skyUniforms.uHorizon.value, A.horizon, B.horizon, t);
+    lerpHex(skyUniforms.uSunGlow.value, A.sunGlow, B.sunGlow, t);
+    lerpHex(skyUniforms.uCloudShadow.value, A.cloudShadow, B.cloudShadow, t);
+    lerpHex(skyUniforms.uCloudRim.value, A.cloudRim, B.cloudRim, t);
+    const nightMix = A.nightMix + (B.nightMix - A.nightMix) * t;
+    skyUniforms.uNightMix.value = nightMix;
+
+    const isRain = activeWeatherName === 'rain';
+    const isSnow = activeWeatherName === 'snow';
+    const isFog = activeWeatherName === 'fog';
+    const sunDim = isFog ? 0.35 : isRain ? 0.48 : isSnow ? 0.62 : 1.0;
+
+    lerpHex(sun.color, A.sunColor, B.sunColor, t);
+    targetSunInt = (A.sunInt + (B.sunInt - A.sunInt) * t) * sunDim;
+    lerpHex(hemi.color, A.hemiSky, B.hemiSky, t);
+    lerpHex(hemi.groundColor, A.hemiGround, B.hemiGround, t);
+    targetHemiInt = (A.hemiInt + (B.hemiInt - A.hemiInt) * t) * (isFog ? 0.92 : isRain ? 0.78 : isSnow ? 1.05 : 1.0);
+    lerpHex(fillLight.color, A.fillColor, B.fillColor, t);
+    fillLight.intensity = A.fillInt + (B.fillInt - A.fillInt) * t;
+    targetExposure = (A.exposure + (B.exposure - A.exposure) * t) * (isRain ? 0.92 : isFog ? 0.96 : 1.0);
+
+    lerpHex(targetFogColor, A.fogColor, B.fogColor, t);
+    if (isFog) targetFogColor.lerp(new THREE.Color(nightMix > 0.5 ? 0x243145 : 0xcbd5e1), 0.72);
+    else if (isSnow) targetFogColor.lerp(new THREE.Color(nightMix > 0.5 ? 0x2a3b55 : 0xe2e8f0), 0.65);
+    else if (isRain) targetFogColor.lerp(new THREE.Color(nightMix > 0.5 ? 0x101c2e : 0x7b8ea6), 0.55);
+    targetFogDensity = isFog ? 0.0042 : isSnow ? 0.0016 : isRain ? 0.0011 : (A.fogDensity + (B.fogDensity - A.fogDensity) * t);
+
+    sun.intensity = targetSunInt;
+    hemi.intensity = targetHemiInt;
+    renderer.toneMappingExposure = targetExposure;
+    if (scene.background && scene.background.isColor) scene.background.copy(targetFogColor);
+    const fObj = fogObj || activeFogObj;
+    if (fObj) {
+      fObj.color.copy(targetFogColor);
+      fObj.density += (targetFogDensity - fObj.density) * 0.08;
+    }
+  }
+
   // 19. Bold Colored Sector Ribbon Overlay visible in Orbit Overview
   const haloGroup = new THREE.Group();
   const haloRibbon = new THREE.Mesh(
@@ -2318,6 +2382,20 @@ export function buildCircuitWorld(scene, renderer, track) {
     setGraphics(level = 'med') {
       activeGfxLevel = level;
       updateHazardVisuals();
+    },
+    setDynamicTime(enabled, startKey = null) {
+      dynamicTimeEnabled = Boolean(enabled);
+      if (startKey && TIME_CYCLE.includes(startKey)) {
+        dynamicTimePhase = TIME_CYCLE.indexOf(startKey);
+      }
+    },
+    getDynamicTimeInfo() {
+      const p = ((dynamicTimePhase % 4) + 4) % 4;
+      return {
+        phase: p,
+        nightMix: skyUniforms.uNightMix.value,
+        activeKey: TIME_CYCLE[Math.floor((p + 0.5) % 4)],
+      };
     },
     isOnRoadHazard(x, z) {
       if (activeWeatherName !== 'rain' && activeWeatherName !== 'snow') return false;
@@ -2387,6 +2465,11 @@ export function buildCircuitWorld(scene, renderer, track) {
     },
     update(dt, carPos) {
       timeUniform.value += dt;
+      // Smooth continuous dynamic day/night cycle (~160s full loop)
+      if (dynamicTimeEnabled) {
+        dynamicTimePhase = (dynamicTimePhase + dt * 0.025) % 4.0;
+        applyInterpolatedTime(dynamicTimePhase, activeFogObj);
+      }
       // Silky-smooth continuous weather transition (fog, overcast, rain puddles, snow drifts!)
       const wLerp = 1 - Math.exp(-0.55 * dt);
       smoothRain += (targetRain - smoothRain) * wLerp;

@@ -1083,6 +1083,48 @@ body {
   transform: translateY(-1px);
 }
 
+.menu-bottom-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  pointer-events: none;
+}
+
+.dock-maps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.dock-maps .panel-label {
+  color: rgba(241, 245, 249, 0.9);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+
+.map-bar-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.map-bar-pills .pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(8, 13, 24, 0.62);
+  border-color: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 12px;
+}
+
+.map-bar-pills .pill.active {
+  background: rgba(239, 68, 68, 0.92);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
 .menu-bottom {
   display: flex;
   align-items: flex-end;

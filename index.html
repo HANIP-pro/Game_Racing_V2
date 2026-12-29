@@ -170,24 +170,30 @@
         </div>
       </div>
 
-      <!-- Clean Bottom Dock: Car Strip + Primary Play Button + Settings Toggle -->
-      <div class="menu-bottom menu-dock">
-        <div class="dock-cars">
-          <div class="panel-row-head">
-            <span class="panel-label">GARASI</span>
-            <span class="car-selected-tag" id="menu-car-tag">Hypercar Wedge</span>
-          </div>
-          <div class="car-grid" id="menu-car-grid" role="radiogroup" aria-label="Pilih mobil balap"></div>
+      <!-- Clean Bottom Dock: Map Bar + Car Strip + Primary Play Button + Settings Toggle -->
+      <div class="menu-bottom-wrap">
+        <div class="dock-maps" id="map-group">
+          <span class="panel-label">SIRKUIT</span>
+          <div class="map-bar-pills" id="map-pills"></div>
         </div>
+        <div class="menu-bottom menu-dock">
+          <div class="dock-cars">
+            <div class="panel-row-head">
+              <span class="panel-label">GARASI</span>
+              <span class="car-selected-tag" id="menu-car-tag">Hypercar Wedge</span>
+            </div>
+            <div class="car-grid" id="menu-car-grid" role="radiogroup" aria-label="Pilih mobil balap"></div>
+          </div>
 
-        <div class="dock-actions">
-          <div class="quick-summary" id="menu-quick-summary">Sprint • Matic • Sore • Cerah</div>
-          <div class="dock-btn-row">
-            <button type="button" class="menu-secondary-btn glass" id="btn-menu-settings">⚙ Setelan</button>
-            <button type="button" class="start-btn" id="btn-start-race">
-              <span class="start-text">MULAI</span>
-              <span class="start-sub" id="start-sub-label">Sprint Sektor • vs 4 AI</span>
-            </button>
+          <div class="dock-actions">
+            <div class="quick-summary" id="menu-quick-summary">Sprint • Matic • Sore • Cerah</div>
+            <div class="dock-btn-row">
+              <button type="button" class="menu-secondary-btn glass" id="btn-menu-settings">⚙ Setelan</button>
+              <button type="button" class="start-btn" id="btn-start-race">
+                <span class="start-text">MULAI</span>
+                <span class="start-sub" id="start-sub-label">Sprint Sektor • vs 4 AI</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -198,17 +204,13 @@
           <div class="drawer-head">
             <div>
               <h3>Setelan Balap &amp; Garasi</h3>
-              <p class="drawer-sub">Atur sirkuit, mode, cuaca, grafis &amp; transmisi sebelum balap</p>
+              <p class="drawer-sub">Atur mode, waktu, cuaca, grafis &amp; transmisi (tersimpan saat ganti map)</p>
             </div>
             <button type="button" class="mp-close" id="btn-drawer-close" aria-label="Tutup setelan">✕</button>
           </div>
 
           <div class="drawer-grid">
             <div class="drawer-col">
-              <div class="setup-group" id="map-group">
-                <span class="panel-label">PETA SIRKUIT</span>
-                <div class="pill-group one-col" id="map-pills"></div>
-              </div>
               <div class="setup-group">
                 <span class="panel-label">MODE BALAP</span>
                 <div class="pill-group" id="mode-pills">
@@ -236,7 +238,8 @@
             <div class="drawer-col">
               <div class="setup-group">
                 <span class="panel-label">WAKTU</span>
-                <div class="pill-group four-col" id="time-pills">
+                <div class="pill-group five-col" id="time-pills">
+                  <button type="button" class="pill" data-time="dynamic" title="Waktu berubah halus Pagi → Siang → Sore → Malam">Dinamis</button>
                   <button type="button" class="pill" data-time="morning">Pagi</button>
                   <button type="button" class="pill" data-time="noon">Siang</button>
                   <button type="button" class="pill active" data-time="sunset">Sore</button>
@@ -421,6 +424,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=17"></script>
+  <script type="module" src="./src/main.js?v=18"></script>
 </body>
 </html>
