@@ -18,8 +18,17 @@ import {
   createContactAOTexture,
   createGuardrailNormalMap,
   createSponsorTexture,
-  tileableFBM,
 } from './textures.js';
+import {
+  createSpruceBranchTexture,
+  createLeafClusterTexture,
+  createSpruceGeometries,
+  createBroadleafGeometries,
+  createGrassClumpGeometry,
+  createFoliageMaterial,
+  createGrassBladeMaterial,
+  createStratifiedBoulderGeo,
+} from './vegetation.js';
 
 function createCheckeredTexture() {
   const c = document.createElement('canvas');
@@ -1002,37 +1011,39 @@ export function buildCircuitWorld(scene, renderer, track) {
     return seed / 4294967296;
   };
 
-  // 16. Multi-Tier Woodland Pine Trees (richer framing, still crisp racing sightlines!)
-  const MAX_TREES = 1150;
-  const trunkGeo = new THREE.CylinderGeometry(0.55, 0.95, 8.0, 6);
-  const tier1Geo = new THREE.ConeGeometry(6.8, 9.5, 7);
-  const tier2Geo = new THREE.ConeGeometry(5.2, 8.2, 7);
-  const tier3Geo = new THREE.ConeGeometry(3.4, 6.8, 7);
+  // 16. Detailed Lacy Multi-Whorl Nordic Spruce Trees (alpha-masked feathery boughs — zero cones!)
+  const { trunkGeo: spruceTrunkGeo, foliageGeo: spruceFolGeo } = createSpruceGeometries();
+  const spruceTexGreen = createSpruceBranchTexture(false);
+  const spruceTexSnow = createSpruceBranchTexture(true);
   const aoGeo = new THREE.PlaneGeometry(14.0, 14.0);
   aoGeo.rotateX(-Math.PI / 2);
 
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x523924, roughness: 0.92 });
-  const crownMat = new THREE.MeshStandardMaterial({ color: 0x3b723c, roughness: 0.86 });
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x453020, roughness: 0.94 });
+  const spruceGreenMat = createFoliageMaterial(spruceTexGreen, timeUniform, SUN_DIR, 0x9ec964);
+  const spruceSnowMat = createFoliageMaterial(spruceTexSnow, timeUniform, SUN_DIR, 0xd8e8f5);
 
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, MAX_TREES);
-  const t1Inst = new THREE.InstancedMesh(tier1Geo, crownMat, MAX_TREES);
-  const t2Inst = new THREE.InstancedMesh(tier2Geo, crownMat, MAX_TREES);
-  const t3Inst = new THREE.InstancedMesh(tier3Geo, crownMat, MAX_TREES);
-  const treeAoInst = new THREE.InstancedMesh(aoGeo, aoDiscMat, MAX_TREES);
-  t1Inst.castShadow = true;
-  t2Inst.castShadow = true;
+  const MAX_TREES = 860;
+  const MAX_SNOW_TREES = 280;
+  const trunkInst = new THREE.InstancedMesh(spruceTrunkGeo, barkMat, MAX_TREES);
+  const folInst = new THREE.InstancedMesh(spruceFolGeo, spruceGreenMat, MAX_TREES);
+  const snowTrunkInst = new THREE.InstancedMesh(spruceTrunkGeo, barkMat, MAX_SNOW_TREES);
+  const snowFolInst = new THREE.InstancedMesh(spruceFolGeo, spruceSnowMat, MAX_SNOW_TREES);
+  const treeAoInst = new THREE.InstancedMesh(aoGeo, aoDiscMat, MAX_TREES + MAX_SNOW_TREES);
+  folInst.castShadow = true;
+  snowFolInst.castShadow = true;
 
   let treesPlaced = 0;
+  let snowPlaced = 0;
   let attempts = 0;
   const cVar = new THREE.Color();
-  while (treesPlaced < MAX_TREES && attempts < 22000) {
+  while ((treesPlaced < MAX_TREES || snowPlaced < MAX_SNOW_TREES) && attempts < 26000) {
     attempts++;
     let tx, tz;
-    if (treesPlaced < 680) {
+    if ((treesPlaced + snowPlaced) < 680) {
       const s = track.samples[(rand() * track.count) | 0];
-      if (s.biome === 'coast' && rand() < 0.6) continue;
+      if (s.biome === 'coast' && rand() < 0.65) continue;
       const side = rand() < 0.5 ? -1 : 1;
-      const off = BARRIER_OFFSET + 14 + rand() * 140;
+      const off = BARRIER_OFFSET + 14 + rand() * 145;
       tx = s.x + s.rx * off * side;
       tz = s.z + s.rz * off * side;
     } else {
@@ -1040,61 +1051,56 @@ export function buildCircuitWorld(scene, renderer, track) {
       tz = b.minZ - 600 + rand() * (b.depth + 1600);
     }
     const { y, near } = evalTerrain(tx, tz);
-    if (y < 17 || y > 280) continue;
+    if (y < 17 || y > 320) continue;
     if (near.absDist < BARRIER_OFFSET + 13) continue;
     if (near.index < 90 && near.absDist < 84) continue;
 
-    const sc = 0.78 + rand() * 1.15;
+    const isSnow = y > 185;
+    if (isSnow && snowPlaced >= MAX_SNOW_TREES) continue;
+    if (!isSnow && treesPlaced >= MAX_TREES) continue;
+
+    const sc = 0.78 + rand() * 1.1;
     const yaw = rand() * Math.PI * 2;
-    dummy.position.set(tx, y + 3.6 * sc, tz);
+    dummy.position.set(tx, y - 0.3, tz);
     dummy.rotation.set(0, yaw, 0);
-    dummy.scale.set(sc, sc, sc);
+    dummy.scale.set(sc, sc * (0.9 + rand() * 0.25), sc);
     dummy.updateMatrix();
-    trunkInst.setMatrixAt(treesPlaced, dummy.matrix);
 
-    dummy.position.set(tx, y + 8.6 * sc, tz);
-    dummy.updateMatrix();
-    t1Inst.setMatrixAt(treesPlaced, dummy.matrix);
-
-    dummy.position.set(tx, y + 13.8 * sc, tz);
-    dummy.rotation.y = yaw + 0.5;
-    dummy.updateMatrix();
-    t2Inst.setMatrixAt(treesPlaced, dummy.matrix);
-
-    dummy.position.set(tx, y + 18.2 * sc, tz);
-    dummy.rotation.y = yaw + 1.1;
-    dummy.updateMatrix();
-    t3Inst.setMatrixAt(treesPlaced, dummy.matrix);
+    if (isSnow) {
+      snowTrunkInst.setMatrixAt(snowPlaced, dummy.matrix);
+      snowFolInst.setMatrixAt(snowPlaced, dummy.matrix);
+      snowPlaced++;
+    } else {
+      trunkInst.setMatrixAt(treesPlaced, dummy.matrix);
+      folInst.setMatrixAt(treesPlaced, dummy.matrix);
+      treesPlaced++;
+    }
 
     dummy.position.set(tx, y + 0.15, tz);
     dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(sc, 1, sc);
+    dummy.scale.set(sc * 0.95, 1, sc * 0.95);
     dummy.updateMatrix();
-    treeAoInst.setMatrixAt(treesPlaced, dummy.matrix);
-
-    cVar.setHSL(0.24 + rand() * 0.09, 0.34 + rand() * 0.14, 0.24 + rand() * 0.13);
-    t1Inst.setColorAt(treesPlaced, cVar);
-    t2Inst.setColorAt(treesPlaced, cVar);
-    t3Inst.setColorAt(treesPlaced, cVar);
-    treesPlaced++;
+    treeAoInst.setMatrixAt(treesPlaced + snowPlaced - 1, dummy.matrix);
   }
   trunkInst.count = treesPlaced;
-  t1Inst.count = treesPlaced;
-  t2Inst.count = treesPlaced;
-  t3Inst.count = treesPlaced;
-  treeAoInst.count = treesPlaced;
-  if (t1Inst.instanceColor) t1Inst.instanceColor.needsUpdate = true;
-  if (t2Inst.instanceColor) t2Inst.instanceColor.needsUpdate = true;
-  if (t3Inst.instanceColor) t3Inst.instanceColor.needsUpdate = true;
-  world.add(trunkInst, t1Inst, t2Inst, t3Inst, treeAoInst);
+  folInst.count = treesPlaced;
+  snowTrunkInst.count = snowPlaced;
+  snowFolInst.count = snowPlaced;
+  treeAoInst.count = treesPlaced + snowPlaced;
+  world.add(trunkInst, folInst, snowTrunkInst, snowFolInst, treeAoInst);
 
-  // 16b. Broadleaf Oak/Meadow Trees (rounded canopy clusters for lush variety!)
-  const MAX_OAKS = 360;
-  const oakTrunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.8, 6.2, 6), trunkMat, MAX_OAKS);
-  const oakCrownInst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(5.6, 1), new THREE.MeshStandardMaterial({ color: 0x4d843c, roughness: 0.84 }), MAX_OAKS);
+  // 16b. Detailed Broadleaf Oak Trees (forked trunk + 14 lacy alpha-masked leaf cards!)
+  const { trunkGeo: oakTrunkGeo, foliageGeo: oakFolGeo } = createBroadleafGeometries();
+  const oakTex = createLeafClusterTexture();
+  const oakFolMat = createFoliageMaterial(oakTex, timeUniform, SUN_DIR, 0xb8dc66);
+  const MAX_OAKS = 320;
+  const oakTrunkInst = new THREE.InstancedMesh(oakTrunkGeo, barkMat, MAX_OAKS);
+  const oakFolInst = new THREE.InstancedMesh(oakFolGeo, oakFolMat, MAX_OAKS);
+  oakFolInst.castShadow = true;
+
   let oaksPlaced = 0;
   attempts = 0;
-  while (oaksPlaced < MAX_OAKS && attempts < 7000) {
+  while (oaksPlaced < MAX_OAKS && attempts < 7500) {
     attempts++;
     const s = track.samples[(rand() * track.count) | 0];
     if (s.biome === 'mountain') continue;
@@ -1103,41 +1109,35 @@ export function buildCircuitWorld(scene, renderer, track) {
     const ox = s.x + s.rx * off * side;
     const oz = s.z + s.rz * off * side;
     const { y, near } = evalTerrain(ox, oz);
-    if (y < 16 || y > 195 || near.absDist < BARRIER_OFFSET + 15) continue;
+    if (y < 16 || y > 185 || near.absDist < BARRIER_OFFSET + 15) continue;
     if (near.index < 90 && near.absDist < 84) continue;
-    const sc = 0.75 + rand() * 1.1;
-    dummy.position.set(ox, y + 3.0 * sc, oz);
+    const sc = 0.78 + rand() * 1.05;
+    dummy.position.set(ox, y - 0.3, oz);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
     dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix();
     oakTrunkInst.setMatrixAt(oaksPlaced, dummy.matrix);
-    dummy.position.set(ox, y + 8.8 * sc, oz);
-    dummy.scale.set(sc * (1.0 + rand() * 0.35), sc * (0.72 + rand() * 0.25), sc * (1.0 + rand() * 0.35));
-    dummy.updateMatrix();
-    oakCrownInst.setMatrixAt(oaksPlaced, dummy.matrix);
-    cVar.setHSL(0.20 + rand() * 0.12, 0.38 + rand() * 0.14, 0.28 + rand() * 0.14);
-    oakCrownInst.setColorAt(oaksPlaced, cVar);
+    oakFolInst.setMatrixAt(oaksPlaced, dummy.matrix);
     oaksPlaced++;
   }
   oakTrunkInst.count = oaksPlaced;
-  oakCrownInst.count = oaksPlaced;
-  if (oakCrownInst.instanceColor) oakCrownInst.instanceColor.needsUpdate = true;
-  world.add(oakTrunkInst, oakCrownInst);
+  oakFolInst.count = oaksPlaced;
+  world.add(oakTrunkInst, oakFolInst);
 
-  // 16c. Dense Grass Tufts & Shrubs lining road shoulders & filling infield meadows!
-  const MAX_GRASS = 2400;
-  const tuftGeo = new THREE.ConeGeometry(1.15, 2.5, 4);
-  const tuftMat = new THREE.MeshStandardMaterial({ color: 0x5d8f41, roughness: 0.92 });
-  const tuftInst = new THREE.InstancedMesh(tuftGeo, tuftMat, MAX_GRASS);
+  // 16c. True Procedural Geometry Grass (3,600 multi-blade curved clumps = 21,600 wind-swaying 3D blades!)
+  const MAX_GRASS = 3600;
+  const grassGeo = createGrassClumpGeometry();
+  const grassMat = createGrassBladeMaterial(timeUniform);
+  const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, MAX_GRASS);
   let tuftsPlaced = 0;
   attempts = 0;
-  while (tuftsPlaced < MAX_GRASS && attempts < 14000) {
+  while (tuftsPlaced < MAX_GRASS && attempts < 18000) {
     attempts++;
     let gx, gz;
-    if (tuftsPlaced < 1600) {
+    if (tuftsPlaced < 2600) {
       const s = track.samples[(rand() * track.count) | 0];
       const side = rand() < 0.5 ? -1 : 1;
-      const off = BARRIER_OFFSET + 4 + rand() * 88;
+      const off = BARRIER_OFFSET + 2.2 + rand() * 78;
       gx = s.x + s.rx * off * side;
       gz = s.z + s.rz * off * side;
     } else {
@@ -1145,20 +1145,20 @@ export function buildCircuitWorld(scene, renderer, track) {
       gz = b.minZ - 250 + rand() * (b.depth + 700);
     }
     const { y, near } = evalTerrain(gx, gz);
-    if (y < 14 || y > 240 || near.absDist < BARRIER_OFFSET + 3) continue;
-    const sc = 0.7 + rand() * 1.4;
-    dummy.position.set(gx, y + 0.7 * sc, gz);
-    dummy.rotation.set((rand() - 0.5) * 0.18, rand() * Math.PI * 2, (rand() - 0.5) * 0.18);
-    dummy.scale.set(sc * (0.9 + rand() * 0.7), sc, sc * (0.9 + rand() * 0.7));
+    if (y < 14 || y > 220 || near.absDist < BARRIER_OFFSET + 2.0) continue;
+    const sc = 0.72 + rand() * 1.15;
+    dummy.position.set(gx, y - 0.12, gz);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.set(sc * (0.85 + rand() * 0.45), sc * (0.8 + rand() * 0.55), sc * (0.85 + rand() * 0.45));
     dummy.updateMatrix();
-    tuftInst.setMatrixAt(tuftsPlaced, dummy.matrix);
-    cVar.setHSL(0.22 + rand() * 0.09, 0.36 + rand() * 0.16, 0.30 + rand() * 0.16);
-    tuftInst.setColorAt(tuftsPlaced, cVar);
+    grassInst.setMatrixAt(tuftsPlaced, dummy.matrix);
+    cVar.setHSL(0.22 + rand() * 0.08, 0.25 + rand() * 0.18, 0.75 + rand() * 0.25);
+    grassInst.setColorAt(tuftsPlaced, cVar);
     tuftsPlaced++;
   }
-  tuftInst.count = tuftsPlaced;
-  if (tuftInst.instanceColor) tuftInst.instanceColor.needsUpdate = true;
-  world.add(tuftInst);
+  grassInst.count = tuftsPlaced;
+  if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+  world.add(grassInst);
 
   // 17. Coastal Palm Trees (5 splayed drooping fronds + AO disc!)
   const MAX_PALMS = 160;
@@ -1219,13 +1219,13 @@ export function buildCircuitWorld(scene, renderer, track) {
   palmAoInst.count = palmsPlaced;
   world.add(pTrunkInst, pFrondInst, palmAoInst);
 
-  // 18. Sculpted FBM Rock Mounds / Gundukan Batu (across infield, hills & mountains!)
+  // 18. Stratified Angular Granite Boulders (dark mossy AO base -> slate face -> snow/dust cap!)
   const MAX_ROCKS = 420;
-  const rockGeo = createSculptedBoulderGeo();
+  const rockGeo = createStratifiedBoulderGeo();
   const rockMat = new THREE.MeshStandardMaterial({
-    color: 0x707782,
+    vertexColors: true,
     normalMap: terrainPBR.normalMap,
-    normalScale: new THREE.Vector2(1.3, 1.3),
+    normalScale: new THREE.Vector2(1.4, 1.4),
     roughness: 0.94,
     metalness: 0.04,
   });
