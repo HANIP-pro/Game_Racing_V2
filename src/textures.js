@@ -163,11 +163,18 @@ export function createAsphaltPBR() {
 }
 
 // =============================================================================
-// 2. Terrain FBM Detail Bundle (Albedo grain + Normal relief + Roughness)
+// 2. Lush Meadow Grass Terrain PBR Bundle (FBM turf + crisp blade strokes + Normal)
 // =============================================================================
 export function createTerrainPBR() {
-  const size = 256;
-  const albedo = new Uint8Array(size * size * 4);
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+
+  // Base multi-octave FBM turf mottling (neutral-warm high-key so vertexColors drive biome!)
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
   const rough = new Uint8Array(size * size * 4);
   const height = new Float32Array(size * size);
 
@@ -177,25 +184,73 @@ export function createTerrainPBR() {
       const u = x / size;
       const f1 = tileableFBM(u, v, 8, 4, 21);
       const f2 = tileableFBM(u, v, 24, 3, 53);
-      // High-key neutral tint so vertexColors keep full biome saturation!
-      const shade = 192 + f1 * 38 + (f2 - 0.5) * 32;
-      const warm = (f1 - 0.5) * 14;
+      const tuft = tileableFBM(u, v, 48, 2, 109);
+      const shade = 176 + f1 * 48 + (f2 - 0.5) * 34 + (tuft - 0.5) * 24;
+      const warm = (f1 - 0.5) * 18;
       const idx = (y * size + x) * 4;
-      albedo[idx] = Math.max(0, Math.min(255, Math.round(shade + warm)));
-      albedo[idx + 1] = Math.max(0, Math.min(255, Math.round(shade + 4)));
-      albedo[idx + 2] = Math.max(0, Math.min(255, Math.round(shade - warm * 0.6)));
-      albedo[idx + 3] = 255;
+      d[idx] = Math.max(0, Math.min(255, Math.round(shade + warm * 0.45)));
+      d[idx + 1] = Math.max(0, Math.min(255, Math.round(shade + 12)));
+      d[idx + 2] = Math.max(0, Math.min(255, Math.round(shade - warm * 0.85)));
+      d[idx + 3] = 255;
 
-      const rv = Math.round(Math.max(0.55, Math.min(0.98, 0.86 + (f2 - 0.5) * 0.24)) * 255);
+      const rv = Math.round(Math.max(0.68, Math.min(0.98, 0.88 + (tuft - 0.5) * 0.22)) * 255);
       rough[idx] = rv; rough[idx + 1] = rv; rough[idx + 2] = rv; rough[idx + 3] = 255;
-      height[y * size + x] = f1 * 0.6 + f2 * 0.4;
+      height[y * size + x] = f1 * 0.45 + f2 * 0.35 + tuft * 0.20;
     }
   }
+  ctx.putImageData(img, 0, 0);
+
+  // Tileable crisp painted grass blades & dark root occlusion specks across the meadow!
+  let seed = 447191;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6400; i++) {
+    const bx = rand() * size;
+    const by = rand() * size;
+    const len = 4 + rand() * 8;
+    const ang = -Math.PI * 0.5 + (rand() - 0.5) * 1.45;
+    const ex = bx + Math.cos(ang) * len;
+    const ey = by + Math.sin(ang) * len;
+    const bright = rand() < 0.52;
+    const alpha = 0.16 + rand() * 0.20;
+    ctx.strokeStyle = bright
+      ? `rgba(225,245,190,${alpha.toFixed(2)})`
+      : `rgba(88,118,74,${alpha.toFixed(2)})`;
+    ctx.lineWidth = 0.9 + rand() * 1.2;
+
+    // Wrap across edges for seamless tiling
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const px = bx + ox;
+        const py = by + oy;
+        if (px < -12 || px > size + 12 || py < -12 || py > size + 12) continue;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + (ex - bx), py + (ey - by));
+        ctx.stroke();
+      }
+    }
+
+    // Add tiny blade bump into height buffer
+    const hx = Math.floor(((bx % size) + size) % size);
+    const hy = Math.floor(((by % size) + size) % size);
+    height[hy * size + hx] = Math.min(1, height[hy * size + hx] + (bright ? 0.16 : -0.12));
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(180, 180);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
 
   return {
-    map: makeCanvasDataTexture(albedo, size, true, 48, 48),
-    roughnessMap: makeCanvasDataTexture(rough, size, false, 48, 48),
-    normalMap: heightToNormalTexture(height, size, 2.2, 48, 48),
+    map,
+    roughnessMap: makeCanvasDataTexture(rough, size, false, 180, 180),
+    normalMap: heightToNormalTexture(height, size, 2.8, 180, 180),
   };
 }
 
