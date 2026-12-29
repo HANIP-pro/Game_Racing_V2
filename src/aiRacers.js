@@ -271,11 +271,16 @@ export function createAiController(track) {
         r.finishTime = raceClock;
       }
 
-      // Smooth visual pose
-      const damp = 1 - Math.exp(-16 * dt);
-      r.smoothY += (r.y - r.smoothY) * damp;
-      r.smoothPitch += (-Math.asin(Math.max(-0.35, Math.min(0.35, near.ty || 0))) - r.smoothPitch) * damp;
-      r.smoothRoll += ((near.banking || 0) * 0.65 - r.smoothRoll) * damp;
+      // Exact road-hugging elevation (zero sinking uphill / floating downhill at 430+ km/h!)
+      const fx = Math.sin(r.yaw);
+      const fz = Math.cos(r.yaw);
+      const rearNear = track.findNearest(r.x - fx * 1.4, r.z - fz * 1.4, r.sampleIdx);
+      const frontNear = track.findNearest(r.x + fx * 1.4, r.z + fz * 1.4, r.sampleIdx);
+      r.smoothY = Math.max(r.y, 0.5 * (rearNear.py + frontNear.py));
+      const exactPitch = -Math.atan2(frontNear.py - rearNear.py, 2.8);
+      const damp = 1 - Math.exp(-22 * dt);
+      r.smoothPitch += (exactPitch - r.smoothPitch) * damp;
+      r.smoothRoll += ((near.banking || 0) * 0.72 - r.smoothRoll) * damp;
       r.wheelSpin += (r.speed * dt) / (r.model.tireRadius || 0.36);
 
       r.model.root.position.set(r.x, r.smoothY + 0.04, r.z);

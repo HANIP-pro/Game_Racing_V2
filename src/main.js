@@ -409,9 +409,9 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
     gameConfig.weather === 'fog' ? 12.0 :
     gameConfig.weather === 'rain' ? 6.5 : 0.0;
   const poolOpacity =
-    gameConfig.timeOfDay === 'night' ? 0.28 :
-    gameConfig.weather === 'fog' ? 0.16 :
-    gameConfig.weather === 'rain' ? 0.10 : 0.0;
+    gameConfig.timeOfDay === 'night' ? 0.34 :
+    gameConfig.weather === 'fog' ? 0.18 :
+    gameConfig.weather === 'rain' ? 0.11 : 0.0;
   if (playerCar && playerCar.beams) {
     for (const b of playerCar.beams) {
       if (b.material && b.material.uniforms && b.material.uniforms.uOpacity) {
@@ -422,8 +422,10 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
   if (playerCar && playerCar.headSpot) {
     playerCar.headSpot.intensity = spotIntensity;
   }
-  if (playerCar && playerCar.roadLightPool && playerCar.roadLightPool.material) {
-    playerCar.roadLightPool.material.opacity = poolOpacity;
+  if (playerCar && playerCar.roadLightSlices) {
+    for (const sl of playerCar.roadLightSlices) {
+      sl.mesh.material.opacity = poolOpacity * sl.falloff;
+    }
   }
 
   const isDyn = gameConfig.weatherMode === 'dynamic';
@@ -550,7 +552,7 @@ function setupGridModels() {
     bundle.root.visible = false;
     if (bundle.beams) bundle.beams.forEach((b) => (b.visible = false));
     if (bundle.headSpot) bundle.headSpot.visible = false;
-    if (bundle.roadLightPool) bundle.roadLightPool.visible = false;
+    if (bundle.roadLightSlices) bundle.roadLightSlices.forEach((sl) => { scene.remove(sl.mesh); sl.mesh.visible = false; });
     if (bundle.nosLight) bundle.nosLight.visible = false;
   }
 
@@ -558,7 +560,7 @@ function setupGridModels() {
   playerCar.root.visible = true;
   if (playerCar.beams) playerCar.beams.forEach((b) => (b.visible = appPhase !== 'menu'));
   if (playerCar.headSpot) playerCar.headSpot.visible = appPhase !== 'menu';
-  if (playerCar.roadLightPool) playerCar.roadLightPool.visible = appPhase !== 'menu';
+  if (playerCar.roadLightSlices) playerCar.roadLightSlices.forEach((sl) => { scene.add(sl.mesh); sl.mesh.visible = false; });
   if (playerCar.nosLight) playerCar.nosLight.visible = true;
   scene.add(playerCar.root);
 
@@ -2019,13 +2021,41 @@ function animate(now) {
 
   state.nosAmount += ((state.nosActive ? 1 : 0) - state.nosAmount) * (1 - Math.exp(-9 * frameDt));
 
+  // Exact 2-axle road-hugging elevation & pitch (ZERO sinking uphill / floating downhill at 450 km/h!)
   const speedNorm = Math.min(1, Math.abs(state.speed) / MAX_SPEED_MS);
-  const targetPitch = -Math.asin(Math.max(-0.35, Math.min(0.35, near.ty || 0)));
-  const targetRoll = (near.banking || 0) * 0.7;
-  const suspDamp = 1 - Math.exp(-18 * frameDt);
-  state.smoothY += (state.y - state.smoothY) * suspDamp;
-  state.smoothPitch += (targetPitch - state.smoothPitch) * suspDamp;
+  const fdx = Math.sin(state.yaw);
+  const fdz = Math.cos(state.yaw);
+  const rearNear = track.findNearest(state.x - fdx * 1.4, state.z - fdz * 1.4, state.sampleIdx);
+  const frontNear = track.findNearest(state.x + fdx * 1.4, state.z + fdz * 1.4, state.sampleIdx);
+  state.smoothY = Math.max(state.y, 0.5 * (rearNear.py + frontNear.py));
+  const exactPitch = -Math.atan2(frontNear.py - rearNear.py, 2.8);
+  const targetRoll = (near.banking || 0) * 0.72;
+  const suspDamp = 1 - Math.exp(-22 * frameDt);
+  state.smoothPitch += (exactPitch - state.smoothPitch) * suspDamp;
   state.smoothRoll += (targetRoll - state.smoothRoll) * suspDamp;
+
+  // Update spline-hugging night headlight slices along curved/banked tarmac ahead of car!
+  if (playerCar && playerCar.roadLightSlices) {
+    const showSlices = appPhase !== 'menu' && mode !== 'orbit' && appPhase !== 'orbit_preview' &&
+      (gameConfig.timeOfDay === 'night' || gameConfig.weather === 'fog' || gameConfig.weather === 'rain');
+    for (let i = 0; i < playerCar.roadLightSlices.length; i++) {
+      const sl = playerCar.roadLightSlices[i];
+      sl.mesh.visible = showSlices && sl.mesh.material.opacity > 0.005;
+      if (!sl.mesh.visible) continue;
+      // Blend from car's heading near bumper to curved road centerline further ahead
+      const sNear = track.findNearest(state.x + fdx * Math.min(sl.dist, 18), state.z + fdz * Math.min(sl.dist, 18), state.sampleIdx);
+      const stepIdx = (sNear.index + Math.max(0, Math.round((sl.dist - 14) / 24))) % track.count;
+      const rs = track.samples[stepIdx];
+      const latBlend = Math.max(0, 1 - sl.dist / 42);
+      const lat = (near.lateral || 0) * latBlend;
+      const px = rs.x + rs.rx * lat;
+      const pz = rs.z + rs.rz * lat;
+      const py = rs.y + lat * Math.tan(rs.banking || 0) + 0.16;
+      sl.mesh.position.set(px, py, pz);
+      sl.mesh.rotation.order = 'YXZ';
+      sl.mesh.rotation.set(-Math.asin(Math.max(-0.35, Math.min(0.35, rs.ty || 0))), Math.atan2(rs.tx, rs.tz), (rs.banking || 0) * 0.92);
+    }
+  }
 
   if (playerCar) {
     state.wheelSpin += (state.speed * frameDt) / (playerCar.tireRadius || 0.36);
@@ -2100,11 +2130,9 @@ function animate(now) {
     camera.lookAt(targetX, state.smoothY - 0.55, targetZ);
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = false));
     if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = false;
-    if (playerCar && playerCar.roadLightPool) playerCar.roadLightPool.visible = false;
   } else if (mode !== 'orbit' && appPhase !== 'orbit_preview') {
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = true));
     if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = true;
-    if (playerCar && playerCar.roadLightPool) playerCar.roadLightPool.visible = true;
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
     const shake = state.nosAmount * 0.08;

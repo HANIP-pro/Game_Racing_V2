@@ -423,61 +423,74 @@ function attachSharedEffects(wrapper, meta, isPlayer) {
   chassisAo.position.y = 0.03;
   wrapper.add(chassisAo);
 
-function createRoadLightPool() {
+function createRoadLightSlices() {
   const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
+  c.width = 128; c.height = 128;
   const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, 256, 256);
-  const grad = ctx.createRadialGradient(128, 224, 10, 128, 128, 148);
-  grad.addColorStop(0, 'rgba(255, 250, 232, 0.92)');
-  grad.addColorStop(0.45, 'rgba(232, 244, 255, 0.42)');
-  grad.addColorStop(0.78, 'rgba(210, 230, 255, 0.14)');
-  grad.addColorStop(1, 'rgba(200, 225, 255, 0)');
+  ctx.clearRect(0, 0, 128, 128);
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255, 252, 236, 0.90)');
+  grad.addColorStop(0.5, 'rgba(232, 244, 255, 0.45)');
+  grad.addColorStop(1, 'rgba(210, 230, 255, 0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const geo = new THREE.PlaneGeometry(26, 66);
+
+  const geo = new THREE.PlaneGeometry(1, 1);
   geo.rotateX(-Math.PI / 2);
-  geo.translate(0, 0, 34);
-  const mat = new THREE.MeshBasicMaterial({
-    map: tex,
-    color: 0xfff8e6,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -4,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(0, 0.18, 2.0);
-  return mesh;
+  const slices = [];
+  const specs = [
+    { dist: 12, w: 18, l: 24, falloff: 0.72 },
+    { dist: 22, w: 22, l: 28, falloff: 0.66 },
+    { dist: 34, w: 24, l: 32, falloff: 0.56 },
+    { dist: 48, w: 26, l: 36, falloff: 0.44 },
+    { dist: 64, w: 28, l: 40, falloff: 0.32 },
+    { dist: 82, w: 30, l: 44, falloff: 0.20 },
+  ];
+  for (const sp of specs) {
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      color: 0xfff8e6,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.scale.set(sp.w, 1, sp.l);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    slices.push({ mesh, dist: sp.dist, falloff: sp.falloff, w: sp.w });
+  }
+  return slices;
 }
 
-  // Volumetric headlight cones + WIDE long-range high-beam SpotLight + asphalt glow pool (player only)
+  // Volumetric headlight cones + WIDE long-range high-beam SpotLight + spline-hugging road slices (player only)
   const beams = [];
   let headSpot = null;
-  let roadLightPool = null;
+  let roadLightSlices = [];
   if (isPlayer) {
     for (const sx of [-0.78, 0.78]) {
-      const beam = createVolumetricBeam(78, 11.5, 0xf8fbff, 0.05);
-      beam.position.set(sx, 0.64, 2.52);
-      beam.rotation.x = 0.045;
-      beam.rotation.y = sx > 0 ? 0.085 : -0.085; // wide dual automotive spread!
+      const beam = createVolumetricBeam(56, 8.5, 0xf8fbff, 0.045);
+      beam.position.set(sx, 0.72, 2.52);
+      beam.rotation.x = 0.015; // tilted slightly up so it never clips uphill road!
+      beam.rotation.y = sx > 0 ? 0.085 : -0.085;
       wrapper.add(beam);
       beams.push(beam);
     }
-    headSpot = new THREE.SpotLight(0xfff6e0, 0, 190, 0.86, 0.58, 0.72);
-    headSpot.position.set(0, 1.32, 2.5);
+    headSpot = new THREE.SpotLight(0xfff6e0, 0, 220, 0.94, 0.62, 0.64);
+    headSpot.position.set(0, 1.48, 2.5);
     const spotTarget = new THREE.Object3D();
-    spotTarget.position.set(0, -1.6, 68);
+    spotTarget.position.set(0, -1.0, 74);
     wrapper.add(spotTarget);
     headSpot.target = spotTarget;
     wrapper.add(headSpot);
 
-    roadLightPool = createRoadLightPool();
-    wrapper.add(roadLightPool);
+    roadLightSlices = createRoadLightSlices();
   }
 
   // Dual NOS / Turbo exhaust flame cones
@@ -497,7 +510,7 @@ function createRoadLightPool() {
     wrapper.add(nosLight);
   }
 
-  return { beams, headSpot, roadLightPool, nosFlames, nosLight };
+  return { beams, headSpot, roadLightSlices, nosFlames, nosLight };
 }
 
 export function loadGlbCar(carId, { isPlayer = true } = {}) {
@@ -534,7 +547,7 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
       const { frontPivots, spinGroups, tireRadius } = buildCleanWheelRig(modelRoot);
       wrapper.add(modelRoot);
 
-      const { beams, headSpot, roadLightPool, nosFlames, nosLight } = attachSharedEffects(wrapper, meta, isPlayer);
+      const { beams, headSpot, roadLightSlices, nosFlames, nosLight } = attachSharedEffects(wrapper, meta, isPlayer);
 
       return {
         meta,
@@ -545,7 +558,7 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
         brakeMats,
         beams,
         headSpot,
-        roadLightPool,
+        roadLightSlices,
         nosFlames,
         nosLight,
         isGlb: true,
