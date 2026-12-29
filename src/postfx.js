@@ -88,8 +88,10 @@ export function createPostFX(renderer, scene, camera) {
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
-  // True selective HDR bloom (only emissiveIntensity > 1.0 lamps, brake bars, NOS flames & sun!)
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.24, 0.36, 1.04);
+  // True selective HDR bloom at half resolution (~75% less GPU fill-rate, identical soft glow!)
+  const bw = Math.max(1, Math.floor(width * 0.5));
+  const bh = Math.max(1, Math.floor(height * 0.5));
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(bw, bh), 0.24, 0.36, 1.04);
   composer.addPass(bloomPass);
 
   const speedGradePass = new ShaderPass(SpeedGradeShader);
@@ -111,7 +113,7 @@ export function createPostFX(renderer, scene, camera) {
     },
     setSize(w, h) {
       composer.setSize(w, h);
-      bloomPass.resolution.set(w, h);
+      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
     },
     render() {
       composer.render();

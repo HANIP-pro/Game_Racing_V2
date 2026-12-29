@@ -426,8 +426,9 @@ function buildRibbonGeometry(samples, leftOffset, rightOffset, yOffset, uTileSca
 
     if (i < M) {
       const a = vi, b = vi + 1, c = vi + 2, d = vi + 3, ii = i * 6;
-      indices[ii] = a; indices[ii + 1] = c; indices[ii + 2] = b;
-      indices[ii + 3] = b; indices[ii + 4] = c; indices[ii + 5] = d;
+      // CCW winding from above so normals point +Y UP (enables FrontSide culling!)
+      indices[ii] = a; indices[ii + 1] = b; indices[ii + 2] = c;
+      indices[ii + 3] = b; indices[ii + 4] = d; indices[ii + 5] = c;
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -1336,7 +1337,7 @@ export function buildCircuitWorld(scene, renderer, track) {
     normalScale: new THREE.Vector2(1.1, 1.1),
     roughness: 0.96,
     metalness: 0.02,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
   });
   const halfRoad = ROAD_WIDTH * 0.5;
   world.add(new THREE.Mesh(buildRibbonGeometry(track.samples, -BARRIER_OFFSET - 0.5, -halfRoad + 0.2, -0.06, 2, 16), shoulderMat));
@@ -1356,7 +1357,7 @@ export function buildCircuitWorld(scene, renderer, track) {
     roughness: 1.0, // driven directly by roughnessMap (matte dry 0.88 vs glossy wet 0.14!)
     metalness: 0.05,
     envMapIntensity: 1.5,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
@@ -1365,7 +1366,7 @@ export function buildCircuitWorld(scene, renderer, track) {
   world.add(roadMesh);
 
   // 8. Red/White FIA Curbs (Kerbs)
-  const kerbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide });
+  const kerbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.FrontSide });
   const cRed = new THREE.Color(0xdc2626);
   const cWhite = new THREE.Color(0xf8fafc);
   const kerbColor = (s, idx) => {
@@ -1712,12 +1713,60 @@ export function buildCircuitWorld(scene, renderer, track) {
     dummy.updateMatrix();
     treeAoInst.setMatrixAt(treesPlaced + snowPlaced - 1, dummy.matrix);
   }
+  // Spatial 4x4 chunk splitter so Three.js frustum-culls trees & grass outside camera / shadow frustum!
+  const _chMat = new THREE.Matrix4();
+  const _chPos = new THREE.Vector3();
+  const _chCol = new THREE.Color();
+  function addChunkedInstanced(srcInst, geo, mat, castShadow = false, grid = 4) {
+    if (!srcInst || srcInst.count === 0) return;
+    const minX = b.minX - 800;
+    const minZ = b.minZ - 800;
+    const spanX = Math.max(1, b.width + 2200);
+    const spanZ = Math.max(1, b.depth + 2000);
+    const buckets = new Map();
+    const hasColors = Boolean(srcInst.instanceColor);
+    for (let i = 0; i < srcInst.count; i++) {
+      srcInst.getMatrixAt(i, _chMat);
+      _chPos.setFromMatrixPosition(_chMat);
+      const gx = Math.max(0, Math.min(grid - 1, Math.floor(((_chPos.x - minX) / spanX) * grid)));
+      const gz = Math.max(0, Math.min(grid - 1, Math.floor(((_chPos.z - minZ) / spanZ) * grid)));
+      const key = gx * grid + gz;
+      let arr = buckets.get(key);
+      if (!arr) { arr = []; buckets.set(key, arr); }
+      const entry = { m: _chMat.clone() };
+      if (hasColors) {
+        srcInst.getColorAt(i, _chCol);
+        entry.c = _chCol.clone();
+      }
+      arr.push(entry);
+    }
+    for (const arr of buckets.values()) {
+      const mesh = new THREE.InstancedMesh(geo, mat, arr.length);
+      for (let i = 0; i < arr.length; i++) {
+        mesh.setMatrixAt(i, arr[i].m);
+        if (hasColors && arr[i].c) mesh.setColorAt(i, arr[i].c);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (hasColors && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      mesh.castShadow = castShadow;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      world.add(mesh);
+    }
+    srcInst.dispose();
+  }
+
   trunkInst.count = treesPlaced;
   folInst.count = treesPlaced;
   snowTrunkInst.count = snowPlaced;
   snowFolInst.count = snowPlaced;
   treeAoInst.count = treesPlaced + snowPlaced;
-  world.add(trunkInst, folInst, snowTrunkInst, snowFolInst, treeAoInst);
+  addChunkedInstanced(trunkInst, spruceTrunkGeo, barkMat, false, 4);
+  addChunkedInstanced(folInst, spruceFolGeo, spruceGreenMat, true, 4);
+  addChunkedInstanced(snowTrunkInst, spruceTrunkGeo, barkMat, false, 4);
+  addChunkedInstanced(snowFolInst, spruceFolGeo, spruceSnowMat, true, 4);
+  addChunkedInstanced(treeAoInst, aoGeo, aoDiscMat, false, 4);
 
   // 16b. Detailed Broadleaf Oak Trees (2x denser: forked trunk + 14 lacy alpha-masked leaf cards!)
   const { trunkGeo: oakTrunkGeo, foliageGeo: oakFolGeo } = createBroadleafGeometries();
@@ -1763,7 +1812,8 @@ export function buildCircuitWorld(scene, renderer, track) {
   }
   oakTrunkInst.count = oaksPlaced;
   oakFolInst.count = oaksPlaced;
-  world.add(oakTrunkInst, oakFolInst);
+  addChunkedInstanced(oakTrunkInst, oakTrunkGeo, barkMat, false, 4);
+  addChunkedInstanced(oakFolInst, oakFolGeo, oakFolMat, true, 4);
 
   // 16c. True Procedural Geometry Grass (3x denser: 10,800 curved clumps = 64,800 wind-swaying 3D blades!)
   // Surrounds track shoulders, rings every tree grove, and blankets open meadows!
@@ -1822,7 +1872,7 @@ export function buildCircuitWorld(scene, renderer, track) {
   }
   grassInst.count = tuftsPlaced;
   if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-  world.add(grassInst);
+  addChunkedInstanced(grassInst, grassGeo, grassMat, false, 5);
 
   // 17. Coastal Palm Trees (Map 1) OR Swamp Cypress / Marsh Trees (Map 2)
   let palmsPlaced = 0;
@@ -2303,6 +2353,8 @@ export function buildCircuitWorld(scene, renderer, track) {
   let targetHemiInt = TIME_PRESETS.sunset.hemiInt;
   let targetExposure = TIME_PRESETS.sunset.exposure;
 
+  let lastHazRain = -1;
+  let lastHazSnow = -1;
   function updateHazardVisuals() {
     const isLow = activeGfxLevel === 'low';
     const isMed = activeGfxLevel === 'med';
@@ -2319,6 +2371,8 @@ export function buildCircuitWorld(scene, renderer, track) {
     snowDriftInst.material = isLow ? snowDriftMatLow : snowDriftMatHigh;
     snowDriftMatHigh.opacity = 0.92 * smoothSnow;
     snowDriftMatLow.opacity = 0.82 * smoothSnow;
+    lastHazRain = smoothRain;
+    lastHazSnow = smoothSnow;
   }
 
   const TIME_CYCLE = ['morning', 'noon', 'sunset', 'night'];
@@ -2393,6 +2447,17 @@ export function buildCircuitWorld(scene, renderer, track) {
   haloGroup.add(haloRibbon);
   haloGroup.visible = false;
   world.add(haloGroup);
+
+  // Freeze world matrices on all static meshes/groups so Three.js skips redundant per-frame updates!
+  const dynamicSet = new Set([sun, sun.target, haloGroup, ...boats]);
+  world.traverse((obj) => {
+    if (dynamicSet.has(obj) || obj.isLight) return;
+    if (obj.parent && dynamicSet.has(obj.parent)) return;
+    if (obj.isMesh || obj.isInstancedMesh) {
+      obj.matrixAutoUpdate = false;
+      obj.updateMatrix();
+    }
+  });
 
   return {
     world,
@@ -2513,7 +2578,7 @@ export function buildCircuitWorld(scene, renderer, track) {
         activeFogObj.color.lerp(targetFogColor, wLerp);
         activeFogObj.density += (targetFogDensity - activeFogObj.density) * wLerp;
       }
-      if (puddleInst.visible || smoothRain > 0.02 || snowDriftInst.visible || smoothSnow > 0.02) {
+      if (Math.abs(smoothRain - lastHazRain) > 0.004 || Math.abs(smoothSnow - lastHazSnow) > 0.004) {
         updateHazardVisuals();
       }
       // Gentle bobbing motion for coastal sailboats

@@ -64,6 +64,8 @@ function createSoftParticlePass(maxCount, colorAdditive = false) {
   points.frustumCulled = false;
 
   let cursor = 0;
+  let dirty = false;
+  let hadActive = false;
   function emit(x, y, z, vx, vy, vz, r, g, b, size, life) {
     const i = cursor;
     cursor = (cursor + 1) % maxCount;
@@ -73,10 +75,12 @@ function createSoftParticlePass(maxCount, colorAdditive = false) {
     sizes[i] = size;
     lives[i] = life;
     maxLives[i] = life;
+    dirty = true;
   }
 
   function update(dt, gravity, drag) {
     const alphas = geo.attributes.aAlpha.array;
+    let anyAlive = false;
     for (let i = 0; i < maxCount; i++) {
       if (lives[i] <= 0) {
         alphas[i] = 0;
@@ -86,8 +90,10 @@ function createSoftParticlePass(maxCount, colorAdditive = false) {
       if (lives[i] <= 0) {
         alphas[i] = 0;
         positions[i * 3 + 1] = -9999;
+        dirty = true;
         continue;
       }
+      anyAlive = true;
       velocities[i * 3 + 1] -= gravity * dt;
       const damp = Math.max(0, 1 - drag * dt);
       velocities[i * 3] *= damp;
@@ -97,10 +103,15 @@ function createSoftParticlePass(maxCount, colorAdditive = false) {
       positions[i * 3 + 2] += velocities[i * 3 + 2] * dt;
       alphas[i] = Math.max(0, (lives[i] / maxLives[i]) * (colorAdditive ? 0.85 : 0.22));
     }
-    geo.attributes.position.needsUpdate = true;
-    geo.attributes.aColor.needsUpdate = true;
-    geo.attributes.aSize.needsUpdate = true;
-    geo.attributes.aAlpha.needsUpdate = true;
+    // Skip expensive GPU attribute uploads when no particles are active!
+    if (anyAlive || hadActive || dirty) {
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.aColor.needsUpdate = true;
+      geo.attributes.aSize.needsUpdate = true;
+      geo.attributes.aAlpha.needsUpdate = true;
+      hadActive = anyAlive;
+      dirty = false;
+    }
   }
 
   return { points, emit, update };

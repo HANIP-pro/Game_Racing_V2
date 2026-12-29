@@ -14,14 +14,14 @@ import {
   ROAD_WIDTH,
   BARRIER_OFFSET,
   MAX_SPEED_MS,
-} from './trackData.js?v=18';
-import { buildCircuitWorld } from './sceneBuilder.js?v=19';
-import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=18';
-import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=18';
+} from './trackData.js?v=20';
+import { buildCircuitWorld } from './sceneBuilder.js?v=20';
+import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=20';
+import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=20';
 import { createAiController, DIFFICULTY_CFG } from './aiRacers.js';
 import { createSoundEngine } from './audio.js';
-import { createParticleSystem } from './particles.js';
-import { createPostFX } from './postfx.js';
+import { createParticleSystem } from './particles.js?v=20';
+import { createPostFX } from './postfx.js?v=20';
 import { createMultiplayerManager, normalizeRoomCode } from './netMultiplayer.js';
 
 const TIME_LABELS = { morning: 'Pagi', noon: 'Siang', sunset: 'Sore', night: 'Malam' };
@@ -258,7 +258,7 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({
     canvas: viewport,
-    antialias: true,
+    antialias: localStorage.getItem('apexia_gfx') === 'low', // EffectComposer handles offscreen AA on med/high
     powerPreference: 'high-performance',
   });
 } catch {
@@ -269,7 +269,7 @@ try {
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
