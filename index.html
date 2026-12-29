@@ -3,15 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="Apexia Grand Endurance 3D — Sirkuit infield ~33 km dengan target lap ~10 menit pada kecepatan puncak 350 km/jam." />
-  <title>Apexia Grand Endurance 3D — Circuit</title>
+  <meta name="description" content="Apexia Grand Endurance 3D — Game balap web lokal dengan 5 mobil 3D GLB, NOS/Turbo, lawan AI, dan sirkuit multi-biome 30 km." />
+  <title>Apexia Grand Endurance 3D — Racing Game</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three/three.module.js",
-        "three/controls/OrbitControls": "./vendor/three/OrbitControls.js"
+        "three/controls/OrbitControls": "./vendor/three/OrbitControls.js",
+        "three/addons/": "./vendor/three/"
       }
     }
   </script>
@@ -21,48 +22,65 @@
     <canvas id="viewport" aria-label="Apexia 3D Racing Circuit"></canvas>
     <canvas id="fallback-canvas" aria-label="Peta 2D Fallback Apexia Circuit"></canvas>
 
-    <div class="hud">
-      <!-- Top Bar -->
+    <!-- Floating AI Name / Position Tags -->
+    <div id="ai-labels" aria-hidden="true"></div>
+
+    <!-- In-Game HUD -->
+    <div class="hud hidden" id="hud">
       <div class="top-bar">
-        <div class="brand-card glass">
-          <span class="brand-dot" aria-hidden="true"></span>
-          <div>
-            <h1 class="brand-title">Apexia Grand Endurance 3D</h1>
-            <div class="brand-sub" id="hud-meta">Memuat sirkuit...</div>
+        <div class="top-left">
+          <div class="brand-card glass" id="pos-card">
+            <div class="pos-badge" id="hud-pos-badge">
+              <span class="pos-label">POS</span>
+              <span id="hud-pos">5</span><span class="pos-total">/5</span>
+            </div>
+            <div>
+              <h1 class="brand-title" id="hud-car-name">Valkyrie-X</h1>
+              <div class="brand-sub" id="hud-meta">Memuat sirkuit...</div>
+            </div>
           </div>
+          <div class="standings-chip glass" id="hud-standings" aria-label="Klasemen sementara"></div>
         </div>
 
-        <nav class="controls-strip glass" aria-label="Kontrol Mode dan Kamera">
-          <button type="button" class="btn active" id="mode-drive">Drive</button>
-          <button type="button" class="btn" id="mode-auto">Autopilot</button>
-          <button type="button" class="btn btn-blue" id="mode-orbit">Orbit 3D</button>
-          <span class="divider" aria-hidden="true"></span>
+        <nav class="controls-strip glass" aria-label="Kontrol Kamera dan Permainan">
           <button type="button" class="btn active" id="cam-chase">Chase</button>
           <button type="button" class="btn" id="cam-hood">Hood</button>
           <button type="button" class="btn" id="cam-heli">Heli</button>
+          <button type="button" class="btn btn-blue" id="mode-orbit">Orbit</button>
           <span class="divider" aria-hidden="true"></span>
+          <button type="button" class="btn" id="btn-audio" title="Suara On/Off">Suara</button>
           <button type="button" class="btn" id="btn-rain" title="Aktifkan/Matikan hujan">Hujan</button>
-          <button type="button" class="btn" id="btn-reset" title="Reset ke Start/Finish (R)">Reset</button>
+          <button type="button" class="btn" id="btn-reset" title="Reset balap (R)">Reset</button>
+          <button type="button" class="btn btn-accent" id="btn-pause" title="Jeda / Menu (ESC)">Menu</button>
         </nav>
       </div>
 
-      <!-- Toast Notification -->
+      <!-- Toast & Draft Notification -->
       <div id="toast" class="glass" role="status" aria-live="polite"></div>
+      <div id="draft-pill" class="draft-pill" aria-live="polite">SLIPSTREAM • +NOS</div>
+
+      <!-- Race Countdown Lights -->
+      <div id="countdown" class="countdown hidden" aria-live="assertive">
+        <div class="countdown-lights" aria-hidden="true">
+          <span class="light" id="cd-l1"></span>
+          <span class="light" id="cd-l2"></span>
+          <span class="light" id="cd-l3"></span>
+        </div>
+        <div id="countdown-text">3</div>
+      </div>
 
       <!-- Bottom Row -->
       <div class="bottom-row">
-        <!-- Minimap -->
         <div class="minimap-wrap glass interactive">
           <div class="minimap-header">
-            <span id="hud-sector">S1 • Pit &amp; Arena</span>
-            <span id="hud-elev">12 m</span>
+            <span id="hud-sector">S1 • Hutan</span>
+            <span id="hud-elev">18 m</span>
           </div>
-          <canvas id="minimap" width="204" height="132" title="Klik lintasan untuk teleportasi"></canvas>
+          <canvas id="minimap" width="204" height="132" title="Klik lintasan untuk teleportasi (Free Drive)"></canvas>
           <div class="sector-pills" id="sector-pills" aria-label="Lompat ke sektor"></div>
         </div>
 
-        <!-- Telemetry -->
-        <div class="telemetry-wrap glass">
+        <div class="telemetry-wrap glass" id="telemetry-panel">
           <div class="tel-main">
             <div class="speed-block">
               <span id="hud-speed">0</span>
@@ -72,6 +90,16 @@
           </div>
           <div class="rpm-bar" aria-hidden="true">
             <div id="hud-speed-fill"></div>
+          </div>
+          <!-- NOS / Turbo Meter -->
+          <div class="nos-row">
+            <div class="nos-head">
+              <span class="nos-label">⚡ NOS / TURBO</span>
+              <span class="nos-val" id="hud-nos-pct">100%</span>
+            </div>
+            <div class="nos-bar" aria-hidden="true">
+              <div id="hud-nos-fill"></div>
+            </div>
           </div>
           <div class="tel-stats">
             <div>
@@ -84,21 +112,145 @@
             </div>
             <div>
               <div class="tel-label">Lap</div>
-              <div class="tel-val" id="hud-lap">1</div>
+              <div class="tel-val" id="hud-lap">1/1</div>
             </div>
           </div>
-          <div id="hud-hint">WASD/Panah • Space rem • C kamera • R reset</div>
+          <div id="hud-hint">WASD/Panah • SHIFT NOS • Space rem • C kamera • ESC menu</div>
         </div>
       </div>
     </div>
 
+    <!-- Main Menu Overlay (Live 3D Grid Showroom Behind!) -->
+    <div class="menu-overlay" id="menu-overlay" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+      <div class="menu-top">
+        <div class="menu-brand">
+          <div class="menu-kicker">
+            <span class="brand-dot" aria-hidden="true"></span>
+            <span>MULTI-BIOME 3D CIRCUIT • 30 KM</span>
+          </div>
+          <h2 id="menu-title" class="menu-title">APEXIA<span>GRAND ENDURANCE</span></h2>
+          <p class="menu-sub" id="menu-track-info">5 mobil 3D GLB siap di grid • NOS Turbo • 4 Lawan AI</p>
+        </div>
+        <div class="menu-links">
+          <a href="./showroom.html" class="menu-link glass">Showroom 3D</a>
+          <button type="button" class="menu-link glass" id="menu-controls-btn">Kontrol</button>
+          <button type="button" class="menu-link glass" id="menu-orbit-btn">Preview Peta</button>
+        </div>
+      </div>
+
+      <div class="menu-bottom">
+        <!-- Car Selector + Live Stats -->
+        <div class="menu-panel glass">
+          <div class="panel-row-head">
+            <span class="panel-label">PILIH MOBIL</span>
+            <span class="car-selected-tag" id="menu-car-tag">Hypercar Wedge</span>
+          </div>
+          <div class="car-grid" id="menu-car-grid" role="radiogroup" aria-label="Pilih mobil balap"></div>
+          <div class="car-stats-row" id="menu-car-stats">
+            <div class="stat-item"><span>Kecepatan</span><div class="stat-track"><div class="stat-bar" id="stat-speed"></div></div></div>
+            <div class="stat-item"><span>Akselerasi</span><div class="stat-track"><div class="stat-bar" id="stat-accel"></div></div></div>
+            <div class="stat-item"><span>Handling</span><div class="stat-track"><div class="stat-bar" id="stat-handling"></div></div></div>
+            <div class="stat-item"><span>NOS Turbo</span><div class="stat-track"><div class="stat-bar stat-nos" id="stat-nos"></div></div></div>
+          </div>
+        </div>
+
+        <!-- Race Setup & Start CTA -->
+        <div class="menu-side">
+          <div class="menu-panel glass setup-panel">
+            <div class="setup-group">
+              <span class="panel-label">MODE BALAP</span>
+              <div class="pill-group" id="mode-pills">
+                <button type="button" class="pill active" data-mode="sprint">Sprint 6 km</button>
+                <button type="button" class="pill" data-mode="race1">1 Lap (30 km)</button>
+                <button type="button" class="pill" data-mode="free">Free Drive</button>
+              </div>
+            </div>
+            <div class="setup-group" id="diff-group">
+              <span class="panel-label">KESULITAN AI</span>
+              <div class="pill-group" id="diff-pills">
+                <button type="button" class="pill" data-diff="easy">Santai</button>
+                <button type="button" class="pill active" data-diff="pro">Pro</button>
+                <button type="button" class="pill" data-diff="extreme">Ekstrem</button>
+              </div>
+            </div>
+            <div class="setup-group">
+              <span class="panel-label">CUACA</span>
+              <div class="pill-group" id="weather-pills">
+                <button type="button" class="pill active" data-weather="clear">Golden Hour</button>
+                <button type="button" class="pill" data-weather="rain">Hujan</button>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="start-btn" id="btn-start-race">
+            <span class="start-text">MULAI BALAP</span>
+            <span class="start-sub" id="start-sub-label">Sprint Sektor • vs 4 AI</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Controls Modal -->
+    <div class="modal-backdrop hidden" id="controls-modal" role="dialog" aria-modal="true" aria-label="Panduan kontrol">
+      <div class="modal-card glass">
+        <h3>Kontrol Balap</h3>
+        <div class="key-list">
+          <div><kbd>W</kbd> / <kbd>↑</kbd></div><div>Gas</div>
+          <div><kbd>S</kbd> / <kbd>↓</kbd></div><div>Rem / Mundur</div>
+          <div><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></div><div>Belok Kiri / Kanan</div>
+          <div><kbd>Shift</kbd> / <kbd>N</kbd></div><div>NOS / Turbo Boost (hingga 450 km/j)</div>
+          <div><kbd>Space</kbd></div><div>Rem Tangan / Drift (mengisi ulang NOS)</div>
+          <div><kbd>C</kbd></div><div>Ganti Kamera (Chase / Hood / Heli)</div>
+          <div><kbd>R</kbd></div><div>Ulang Balap / Reset Mobil</div>
+          <div><kbd>ESC</kbd> / <kbd>P</kbd></div><div>Jeda / Kembali ke Menu</div>
+        </div>
+        <button type="button" class="modal-btn primary" id="controls-close">Tutup</button>
+      </div>
+    </div>
+
+    <!-- Pause Modal -->
+    <div class="modal-backdrop hidden" id="pause-modal" role="dialog" aria-modal="true" aria-label="Permainan dijeda">
+      <div class="modal-card glass">
+        <h3>Permainan Dijeda</h3>
+        <p class="modal-sub" id="pause-sub">Pilih aksi untuk melanjutkan balapan</p>
+        <div class="modal-actions">
+          <button type="button" class="modal-btn primary" id="pause-resume">Lanjutkan</button>
+          <button type="button" class="modal-btn" id="pause-restart">Ulang Balap</button>
+          <button type="button" class="modal-btn" id="pause-orbit">Lihat Peta 3D</button>
+          <button type="button" class="modal-btn" id="pause-menu">Menu Utama</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Finish / Results Modal -->
+    <div class="modal-backdrop hidden" id="finish-modal" role="dialog" aria-modal="true" aria-label="Hasil balapan">
+      <div class="modal-card glass finish-card">
+        <div class="finish-kicker" id="finish-kicker">BALAP SELESAI</div>
+        <h3 id="finish-title">POSISI 1</h3>
+        <div class="finish-metrics">
+          <div><span class="fm-label">Waktu Total</span><strong id="finish-time">00:00</strong></div>
+          <div><span class="fm-label">Kecepatan Puncak</span><strong id="finish-topspeed">0 km/j</strong></div>
+          <div><span class="fm-label">Kesulitan AI</span><strong id="finish-diff">Pro</strong></div>
+        </div>
+        <div class="finish-table" id="finish-table"></div>
+        <div class="modal-actions row">
+          <button type="button" class="modal-btn primary" id="finish-retry">Balap Lagi</button>
+          <button type="button" class="modal-btn" id="finish-menu">Menu Utama</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Loading Indicator -->
+    <div id="loading-pill" class="loading-pill glass">Memuat 5 mobil 3D &amp; sirkuit...</div>
+
     <!-- Mobile Touch Controls -->
-    <div class="touch-controls" aria-label="Kontrol Sentuh">
+    <div class="touch-controls hidden" id="touch-controls" aria-label="Kontrol Sentuh">
       <div class="touch-group">
         <button type="button" class="touch-btn" id="touch-left" aria-label="Belok kiri">◀</button>
         <button type="button" class="touch-btn" id="touch-right" aria-label="Belok kanan">▶</button>
       </div>
       <div class="touch-group">
+        <button type="button" class="touch-btn touch-nos" id="touch-nos" aria-label="NOS Turbo">NOS</button>
         <button type="button" class="touch-btn touch-pedal" id="touch-brake" aria-label="Rem">REM</button>
         <button type="button" class="touch-btn touch-pedal" id="touch-gas" aria-label="Gas">GAS</button>
       </div>

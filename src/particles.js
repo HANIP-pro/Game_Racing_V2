@@ -42,7 +42,7 @@ function createSoftParticlePass(maxCount, colorAdditive = false) {
         vColor = aColor;
         vAlpha = aAlpha;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(aSize * (280.0 / max(1.0, -mv.z)), 1.0, 68.0);
+        gl_PointSize = clamp(aSize * (210.0 / max(1.0, -mv.z)), 1.0, 42.0);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -95,7 +95,7 @@ function createSoftParticlePass(maxCount, colorAdditive = false) {
       positions[i * 3] += velocities[i * 3] * dt;
       positions[i * 3 + 1] += velocities[i * 3 + 1] * dt;
       positions[i * 3 + 2] += velocities[i * 3 + 2] * dt;
-      alphas[i] = Math.max(0, (lives[i] / maxLives[i]) * (colorAdditive ? 1.0 : 0.34));
+      alphas[i] = Math.max(0, (lives[i] / maxLives[i]) * (colorAdditive ? 0.85 : 0.22));
     }
     geo.attributes.position.needsUpdate = true;
     geo.attributes.aColor.needsUpdate = true;
