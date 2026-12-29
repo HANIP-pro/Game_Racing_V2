@@ -858,62 +858,6 @@ export function buildCircuitWorld(scene, renderer, track) {
   // 5. Animated Reflective Sunset Ocean Shader
   world.add(buildOcean(timeUniform));
 
-  // Shared world-space automotive headlight uniforms (projected directly onto road/kerbs/shoulders/guardrails — zero floating planes, zero circles, zero bank clipping!)
-  const headlightUniforms = {
-    uHlPos: { value: new THREE.Vector3() },
-    uHlFwd: { value: new THREE.Vector3(0, 0, 1) },
-    uHlRight: { value: new THREE.Vector3(1, 0, 0) },
-    uHlIntensity: { value: 0.0 },
-  };
-  function attachHeadlightShader(mat, key) {
-    mat.customProgramCacheKey = () => `apexia_hl_${key}`;
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uHlPos = headlightUniforms.uHlPos;
-      shader.uniforms.uHlFwd = headlightUniforms.uHlFwd;
-      shader.uniforms.uHlRight = headlightUniforms.uHlRight;
-      shader.uniforms.uHlIntensity = headlightUniforms.uHlIntensity;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vHlWPos;')
-        .replace(
-          '#include <worldpos_vertex>',
-          '#include <worldpos_vertex>\nvHlWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
-        );
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-uniform vec3 uHlPos;
-uniform vec3 uHlFwd;
-uniform vec3 uHlRight;
-uniform float uHlIntensity;
-varying vec3 vHlWPos;`
-        )
-        .replace(
-          '#include <emissivemap_fragment>',
-          `#include <emissivemap_fragment>
-if (uHlIntensity > 0.001) {
-  vec3 hlRel = vHlWPos - uHlPos;
-  float hlFwd = dot(hlRel, uHlFwd);
-  float hlSide = dot(hlRel, uHlRight);
-  float hlDy = abs(hlRel.y);
-  if (hlFwd > -0.2 && hlFwd < 165.0 && hlDy < 20.0) {
-    float hlSpread = 2.6 + hlFwd * 0.28;
-    float lampW = 2.0 + hlFwd * 0.165;
-    float lOff = (hlSide + 0.85 + hlFwd * 0.04) / lampW;
-    float rOff = (hlSide - 0.85 - hlFwd * 0.04) / lampW;
-    float dual = exp(-lOff * lOff * 1.15) + exp(-rOff * rOff * 1.15);
-    float wideFill = (1.0 - smoothstep(hlSpread * 0.45, hlSpread, abs(hlSide))) * 0.42;
-    float beamLat = clamp(dual * 0.68 + wideFill, 0.0, 1.18);
-    float beamFwd = smoothstep(-0.2, 1.8, hlFwd) * pow(1.0 - clamp(hlFwd / 165.0, 0.0, 1.0), 1.15);
-    float hFade = 1.0 - smoothstep(7.0, 20.0, hlDy);
-    vec3 hlSurf = mix(vec3(0.24, 0.26, 0.30), min(diffuseColor.rgb, vec3(0.58)), 0.72);
-    totalEmissiveRadiance += vec3(1.04, 1.06, 1.10) * hlSurf * beamLat * beamFwd * hFade * uHlIntensity;
-  }
-}`
-        );
-    };
-  }
-
   // 6. Gravel Shoulders (Normal-Mapped!) + Stone Retaining Embankment Skirts
   const shoulderMat = new THREE.MeshStandardMaterial({
     map: shoulderPBR.map,
@@ -923,7 +867,6 @@ if (uHlIntensity > 0.001) {
     metalness: 0.02,
     side: THREE.DoubleSide,
   });
-  attachHeadlightShader(shoulderMat, 'shoulder');
   const halfRoad = ROAD_WIDTH * 0.5;
   world.add(new THREE.Mesh(buildRibbonGeometry(track.samples, -BARRIER_OFFSET - 0.5, -halfRoad + 0.2, -0.06, 2, 16), shoulderMat));
   world.add(new THREE.Mesh(buildRibbonGeometry(track.samples, halfRoad - 0.2, BARRIER_OFFSET + 0.5, -0.06, 2, 16), shoulderMat));
@@ -946,14 +889,12 @@ if (uHlIntensity > 0.001) {
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
-  attachHeadlightShader(roadMat, 'road');
   const roadMesh = new THREE.Mesh(buildRibbonGeometry(track.samples, -halfRoad, halfRoad, 0.02, 1, 26), roadMat);
   roadMesh.receiveShadow = true;
   world.add(roadMesh);
 
   // 8. Red/White FIA Curbs (Kerbs)
   const kerbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide });
-  attachHeadlightShader(kerbMat, 'kerb');
   const cRed = new THREE.Color(0xdc2626);
   const cWhite = new THREE.Color(0xf8fafc);
   const kerbColor = (s, idx) => {
@@ -1903,12 +1844,6 @@ if (uHlIntensity > 0.001) {
         sun.target.position.set(sx, carPos.y, sz);
         sun.position.set(sx + activeSunDir.x * 360, carPos.y + activeSunDir.y * 360 + 140, sz + activeSunDir.z * 360);
       }
-    },
-    setHeadlight(px, py, pz, fx, fy, fz, rx, ry, rz, intensity) {
-      headlightUniforms.uHlPos.value.set(px, py, pz);
-      headlightUniforms.uHlFwd.value.set(fx, fy, fz);
-      headlightUniforms.uHlRight.value.set(rx, ry, rz);
-      headlightUniforms.uHlIntensity.value = intensity;
     },
     dispose() {
       asphaltPBR.map.dispose();

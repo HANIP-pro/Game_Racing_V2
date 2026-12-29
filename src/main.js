@@ -399,15 +399,19 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
   particles.setWeather(gameConfig.weather, !smooth);
   worldBundle.setEnvironment(gameConfig.timeOfDay, gameConfig.weather, driveFog, smooth);
 
-  // Crisp, WIDE, glare-free headlights (surface beam projected in shader — zero circles, zero bank clipping!)
+  // Crisp, WIDE, long-range night headlights (zero blinding bloom glare!)
   const beamOpacity =
-    gameConfig.timeOfDay === 'night' ? 0.05 :
-    gameConfig.weather === 'fog' ? 0.045 :
-    gameConfig.weather === 'rain' ? 0.03 : 0.0;
+    gameConfig.timeOfDay === 'night' ? 0.11 :
+    gameConfig.weather === 'fog' ? 0.08 :
+    gameConfig.weather === 'rain' ? 0.05 : 0.025;
   const spotIntensity =
-    gameConfig.timeOfDay === 'night' ? 16.0 :
-    gameConfig.weather === 'fog' ? 8.5 :
-    gameConfig.weather === 'rain' ? 5.0 : 0.0;
+    gameConfig.timeOfDay === 'night' ? 24.0 :
+    gameConfig.weather === 'fog' ? 12.0 :
+    gameConfig.weather === 'rain' ? 6.5 : 0.0;
+  const poolOpacity =
+    gameConfig.timeOfDay === 'night' ? 0.28 :
+    gameConfig.weather === 'fog' ? 0.16 :
+    gameConfig.weather === 'rain' ? 0.10 : 0.0;
   if (playerCar && playerCar.beams) {
     for (const b of playerCar.beams) {
       if (b.material && b.material.uniforms && b.material.uniforms.uOpacity) {
@@ -417,6 +421,9 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
   }
   if (playerCar && playerCar.headSpot) {
     playerCar.headSpot.intensity = spotIntensity;
+  }
+  if (playerCar && playerCar.roadLightPool && playerCar.roadLightPool.material) {
+    playerCar.roadLightPool.material.opacity = poolOpacity;
   }
 
   const isDyn = gameConfig.weatherMode === 'dynamic';
@@ -543,6 +550,7 @@ function setupGridModels() {
     bundle.root.visible = false;
     if (bundle.beams) bundle.beams.forEach((b) => (b.visible = false));
     if (bundle.headSpot) bundle.headSpot.visible = false;
+    if (bundle.roadLightPool) bundle.roadLightPool.visible = false;
     if (bundle.nosLight) bundle.nosLight.visible = false;
   }
 
@@ -550,6 +558,7 @@ function setupGridModels() {
   playerCar.root.visible = true;
   if (playerCar.beams) playerCar.beams.forEach((b) => (b.visible = appPhase !== 'menu'));
   if (playerCar.headSpot) playerCar.headSpot.visible = appPhase !== 'menu';
+  if (playerCar.roadLightPool) playerCar.roadLightPool.visible = appPhase !== 'menu';
   if (playerCar.nosLight) playerCar.nosLight.visible = true;
   scene.add(playerCar.root);
 
@@ -2023,27 +2032,6 @@ function animate(now) {
   state.smoothPitch += (exactPitch - state.smoothPitch) * suspDamp;
   state.smoothRoll += (targetRoll - state.smoothRoll) * suspDamp;
 
-  // Update world-space shader headlight projection strictly forward from player's front bumper!
-  const hlOn = appPhase !== 'menu' && mode !== 'orbit' && appPhase !== 'orbit_preview';
-  const hlIntensity = !hlOn ? 0.0 :
-    gameConfig.timeOfDay === 'night' ? 0.92 :
-    gameConfig.weather === 'fog' ? 0.52 :
-    gameConfig.weather === 'rain' ? 0.34 : 0.0;
-  const cp = Math.cos(state.smoothPitch);
-  const sp = Math.sin(state.smoothPitch);
-  worldBundle.setHeadlight(
-    state.x + fdx * 2.28,
-    state.smoothY + 0.56,
-    state.z + fdz * 2.28,
-    fdx * cp,
-    -sp,
-    fdz * cp,
-    Math.cos(state.yaw),
-    0,
-    -Math.sin(state.yaw),
-    hlIntensity
-  );
-
   if (playerCar) {
     state.wheelSpin += (state.speed * frameDt) / (playerCar.tireRadius || 0.36);
     playerCar.root.position.set(state.x, state.smoothY + 0.04, state.z);
@@ -2117,9 +2105,11 @@ function animate(now) {
     camera.lookAt(targetX, state.smoothY - 0.55, targetZ);
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = false));
     if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = false;
+    if (playerCar && playerCar.roadLightPool) playerCar.roadLightPool.visible = false;
   } else if (mode !== 'orbit' && appPhase !== 'orbit_preview') {
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = true));
     if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = true;
+    if (playerCar && playerCar.roadLightPool) playerCar.roadLightPool.visible = true;
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
     const shake = state.nosAmount * 0.08;
