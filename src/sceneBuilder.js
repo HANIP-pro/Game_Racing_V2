@@ -700,8 +700,8 @@ export function buildCircuitWorld(scene, renderer, track) {
     map: contactAOTex, transparent: true, depthWrite: false, opacity: 0.78,
   });
 
-  // 4. Sculpted Multi-Biome Terrain with FBM Detail + Normal Relief + Roughness
-  const terrainW = Math.max(b.width, b.depth) + 4800;
+  // 4. Sculpted Multi-Biome Terrain with expansive textured outer skirt
+  const terrainW = Math.max(b.width, b.depth) + 6400;
   const tGeo = new THREE.PlaneGeometry(terrainW, terrainW, 160, 160);
   tGeo.rotateX(-Math.PI / 2);
 
@@ -1002,8 +1002,8 @@ export function buildCircuitWorld(scene, renderer, track) {
     return seed / 4294967296;
   };
 
-  // 16. Multi-Tier Sparse Woodland Pine Trees (3 stacked tiers + AO disc!)
-  const MAX_TREES = 820;
+  // 16. Multi-Tier Woodland Pine Trees (richer framing, still crisp racing sightlines!)
+  const MAX_TREES = 1150;
   const trunkGeo = new THREE.CylinderGeometry(0.55, 0.95, 8.0, 6);
   const tier1Geo = new THREE.ConeGeometry(6.8, 9.5, 7);
   const tier2Geo = new THREE.ConeGeometry(5.2, 8.2, 7);
@@ -1025,27 +1025,26 @@ export function buildCircuitWorld(scene, renderer, track) {
   let treesPlaced = 0;
   let attempts = 0;
   const cVar = new THREE.Color();
-  while (treesPlaced < MAX_TREES && attempts < 14000) {
+  while (treesPlaced < MAX_TREES && attempts < 22000) {
     attempts++;
     let tx, tz;
-    if (treesPlaced < 460) {
+    if (treesPlaced < 680) {
       const s = track.samples[(rand() * track.count) | 0];
-      if (s.biome !== 'forest') continue;
+      if (s.biome === 'coast' && rand() < 0.6) continue;
       const side = rand() < 0.5 ? -1 : 1;
-      const off = BARRIER_OFFSET + 16 + rand() * 145;
+      const off = BARRIER_OFFSET + 14 + rand() * 140;
       tx = s.x + s.rx * off * side;
       tz = s.z + s.rz * off * side;
     } else {
-      tx = b.minX - 200 + rand() * (b.width + 1100);
-      tz = b.minZ - 300 + rand() * (b.depth + 800);
+      tx = b.minX - 600 + rand() * (b.width + 1800);
+      tz = b.minZ - 600 + rand() * (b.depth + 1600);
     }
     const { y, near } = evalTerrain(tx, tz);
-    if (y < 20 || y > 265) continue;
-    if (near.absDist < BARRIER_OFFSET + 15) continue;
-    if (near.index < 90 && near.absDist < 88) continue;
-    if (treesPlaced >= 460 && Math.sin(tx * 0.0024) * Math.cos(tz * 0.0022) < -0.25) continue;
+    if (y < 17 || y > 280) continue;
+    if (near.absDist < BARRIER_OFFSET + 13) continue;
+    if (near.index < 90 && near.absDist < 84) continue;
 
-    const sc = 0.8 + rand() * 1.1;
+    const sc = 0.78 + rand() * 1.15;
     const yaw = rand() * Math.PI * 2;
     dummy.position.set(tx, y + 3.6 * sc, tz);
     dummy.rotation.set(0, yaw, 0);
@@ -1073,7 +1072,7 @@ export function buildCircuitWorld(scene, renderer, track) {
     dummy.updateMatrix();
     treeAoInst.setMatrixAt(treesPlaced, dummy.matrix);
 
-    cVar.setHSL(0.25 + rand() * 0.08, 0.34 + rand() * 0.14, 0.24 + rand() * 0.12);
+    cVar.setHSL(0.24 + rand() * 0.09, 0.34 + rand() * 0.14, 0.24 + rand() * 0.13);
     t1Inst.setColorAt(treesPlaced, cVar);
     t2Inst.setColorAt(treesPlaced, cVar);
     t3Inst.setColorAt(treesPlaced, cVar);
@@ -1088,6 +1087,78 @@ export function buildCircuitWorld(scene, renderer, track) {
   if (t2Inst.instanceColor) t2Inst.instanceColor.needsUpdate = true;
   if (t3Inst.instanceColor) t3Inst.instanceColor.needsUpdate = true;
   world.add(trunkInst, t1Inst, t2Inst, t3Inst, treeAoInst);
+
+  // 16b. Broadleaf Oak/Meadow Trees (rounded canopy clusters for lush variety!)
+  const MAX_OAKS = 360;
+  const oakTrunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.8, 6.2, 6), trunkMat, MAX_OAKS);
+  const oakCrownInst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(5.6, 1), new THREE.MeshStandardMaterial({ color: 0x4d843c, roughness: 0.84 }), MAX_OAKS);
+  let oaksPlaced = 0;
+  attempts = 0;
+  while (oaksPlaced < MAX_OAKS && attempts < 7000) {
+    attempts++;
+    const s = track.samples[(rand() * track.count) | 0];
+    if (s.biome === 'mountain') continue;
+    const side = rand() < 0.5 ? -1 : 1;
+    const off = BARRIER_OFFSET + 18 + rand() * 195;
+    const ox = s.x + s.rx * off * side;
+    const oz = s.z + s.rz * off * side;
+    const { y, near } = evalTerrain(ox, oz);
+    if (y < 16 || y > 195 || near.absDist < BARRIER_OFFSET + 15) continue;
+    if (near.index < 90 && near.absDist < 84) continue;
+    const sc = 0.75 + rand() * 1.1;
+    dummy.position.set(ox, y + 3.0 * sc, oz);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.set(sc, sc, sc);
+    dummy.updateMatrix();
+    oakTrunkInst.setMatrixAt(oaksPlaced, dummy.matrix);
+    dummy.position.set(ox, y + 8.8 * sc, oz);
+    dummy.scale.set(sc * (1.0 + rand() * 0.35), sc * (0.72 + rand() * 0.25), sc * (1.0 + rand() * 0.35));
+    dummy.updateMatrix();
+    oakCrownInst.setMatrixAt(oaksPlaced, dummy.matrix);
+    cVar.setHSL(0.20 + rand() * 0.12, 0.38 + rand() * 0.14, 0.28 + rand() * 0.14);
+    oakCrownInst.setColorAt(oaksPlaced, cVar);
+    oaksPlaced++;
+  }
+  oakTrunkInst.count = oaksPlaced;
+  oakCrownInst.count = oaksPlaced;
+  if (oakCrownInst.instanceColor) oakCrownInst.instanceColor.needsUpdate = true;
+  world.add(oakTrunkInst, oakCrownInst);
+
+  // 16c. Dense Grass Tufts & Shrubs lining road shoulders & filling infield meadows!
+  const MAX_GRASS = 2400;
+  const tuftGeo = new THREE.ConeGeometry(1.15, 2.5, 4);
+  const tuftMat = new THREE.MeshStandardMaterial({ color: 0x5d8f41, roughness: 0.92 });
+  const tuftInst = new THREE.InstancedMesh(tuftGeo, tuftMat, MAX_GRASS);
+  let tuftsPlaced = 0;
+  attempts = 0;
+  while (tuftsPlaced < MAX_GRASS && attempts < 14000) {
+    attempts++;
+    let gx, gz;
+    if (tuftsPlaced < 1600) {
+      const s = track.samples[(rand() * track.count) | 0];
+      const side = rand() < 0.5 ? -1 : 1;
+      const off = BARRIER_OFFSET + 4 + rand() * 88;
+      gx = s.x + s.rx * off * side;
+      gz = s.z + s.rz * off * side;
+    } else {
+      gx = b.minX - 250 + rand() * (b.width + 700);
+      gz = b.minZ - 250 + rand() * (b.depth + 700);
+    }
+    const { y, near } = evalTerrain(gx, gz);
+    if (y < 14 || y > 240 || near.absDist < BARRIER_OFFSET + 3) continue;
+    const sc = 0.7 + rand() * 1.4;
+    dummy.position.set(gx, y + 0.7 * sc, gz);
+    dummy.rotation.set((rand() - 0.5) * 0.18, rand() * Math.PI * 2, (rand() - 0.5) * 0.18);
+    dummy.scale.set(sc * (0.9 + rand() * 0.7), sc, sc * (0.9 + rand() * 0.7));
+    dummy.updateMatrix();
+    tuftInst.setMatrixAt(tuftsPlaced, dummy.matrix);
+    cVar.setHSL(0.22 + rand() * 0.09, 0.36 + rand() * 0.16, 0.30 + rand() * 0.16);
+    tuftInst.setColorAt(tuftsPlaced, cVar);
+    tuftsPlaced++;
+  }
+  tuftInst.count = tuftsPlaced;
+  if (tuftInst.instanceColor) tuftInst.instanceColor.needsUpdate = true;
+  world.add(tuftInst);
 
   // 17. Coastal Palm Trees (5 splayed drooping fronds + AO disc!)
   const MAX_PALMS = 160;
@@ -1148,36 +1219,155 @@ export function buildCircuitWorld(scene, renderer, track) {
   palmAoInst.count = palmsPlaced;
   world.add(pTrunkInst, pFrondInst, palmAoInst);
 
-  // 18. Sculpted FBM Mountain Boulders (grounded + AO!)
-  const MAX_ROCKS = 190;
+  // 18. Sculpted FBM Rock Mounds / Gundukan Batu (across infield, hills & mountains!)
+  const MAX_ROCKS = 420;
   const rockGeo = createSculptedBoulderGeo();
   const rockMat = new THREE.MeshStandardMaterial({
-    color: 0x6b7280,
+    color: 0x707782,
     normalMap: terrainPBR.normalMap,
-    normalScale: new THREE.Vector2(1.2, 1.2),
+    normalScale: new THREE.Vector2(1.3, 1.3),
     roughness: 0.94,
     metalness: 0.04,
   });
   const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, MAX_ROCKS);
   let rocksPlaced = 0;
   attempts = 0;
-  while (rocksPlaced < MAX_ROCKS && attempts < 4500) {
+  while (rocksPlaced < MAX_ROCKS && attempts < 9500) {
     attempts++;
-    const rx = b.minX + rand() * (b.width + 1300);
-    const rz = b.minZ - 650 + rand() * (b.depth + 800);
+    const rx = b.minX - 500 + rand() * (b.width + 1800);
+    const rz = b.minZ - 650 + rand() * (b.depth + 1400);
     const { y, near } = evalTerrain(rx, rz);
-    if (y < 140) continue;
-    if (near.absDist < BARRIER_OFFSET + 26) continue;
-    const sc = 0.8 + rand() * 2.1;
-    dummy.position.set(rx, y - sc * 1.4, rz);
+    if (y < 14) continue;
+    if (near.absDist < BARRIER_OFFSET + 20) continue;
+    if (near.index < 90 && near.absDist < 85) continue;
+    // Skip sheer vertical cliff faces so boulders never appear floating on steep slopes
+    const slopeCheck = Math.max(
+      Math.abs(y - evalTerrain(rx + 28, rz).y),
+      Math.abs(y - evalTerrain(rx, rz + 28).y)
+    );
+    if (slopeCheck > 20) continue;
+    const isMound = y < 140;
+    const sc = isMound ? (1.1 + rand() * 2.8) : (0.9 + rand() * 2.2);
+    dummy.position.set(rx, y - sc * 2.4, rz);
     dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
-    dummy.scale.set(sc * (0.9 + rand() * 0.6), sc * 0.85, sc * (0.9 + rand() * 0.6));
+    dummy.scale.set(sc * (1.1 + rand() * 0.7), sc * (isMound ? 0.55 : 0.85), sc * (1.1 + rand() * 0.7));
     dummy.updateMatrix();
     rockInst.setMatrixAt(rocksPlaced, dummy.matrix);
     rocksPlaced++;
   }
   rockInst.count = rocksPlaced;
   world.add(rockInst);
+
+  // 18b. Circuit Ornaments: Pedestrian Footbridges, Tire Stacks, Marshal Huts, Scoreboard & Boats!
+  // Overhead pedestrian footbridges crossing S1 & S3 connecting infield islands
+  for (const bIdx of [track.sectors[0].i0 + 180, track.sectors[2].i0 + 110]) {
+    const bs = track.samples[bIdx % track.count];
+    const bridge = new THREE.Group();
+    bridge.position.set(bs.x, bs.y, bs.z);
+    bridge.rotation.y = Math.atan2(bs.tx, bs.tz);
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.55, roughness: 0.35 });
+    const glassM = new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, roughness: 0.1 });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 18, 1.4, 6.2), steelMat);
+    deck.position.y = 10.5;
+    const glassWall = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 18, 3.0, 5.4), glassM);
+    glassWall.position.y = 12.6;
+    const roofB = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 19, 0.7, 7.0), steelMat);
+    roofB.position.y = 14.3;
+    for (const sx of [-(ROAD_WIDTH * 0.5 + 8), ROAD_WIDTH * 0.5 + 8]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 14.5, 4.8), steelMat);
+      leg.position.set(sx, 7.2, 0);
+      bridge.add(leg);
+    }
+    bridge.add(deck, glassWall, roofB);
+    world.add(bridge);
+  }
+
+  // Digital LED Lap Scoreboard Tower beside Start/Finish
+  const scoreS = track.samples[6];
+  const scoreGroup = new THREE.Group();
+  scoreGroup.position.set(scoreS.x + scoreS.rx * 32, scoreS.y, scoreS.z + scoreS.rz * 32);
+  scoreGroup.rotation.y = Math.atan2(scoreS.tx, scoreS.tz) + Math.PI / 2;
+  const sPole = new THREE.Mesh(new THREE.BoxGeometry(3.2, 26, 3.2), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7 }));
+  sPole.position.y = 13;
+  const sTex = createSponsorTexture('LAP 1 • 350 KM/J', '#ef4444');
+  const sPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(24, 10, 1.4),
+    new THREE.MeshStandardMaterial({ map: sTex, emissiveMap: sTex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 1.4 })
+  );
+  sPanel.position.y = 26;
+  scoreGroup.add(sPole, sPanel);
+  world.add(scoreGroup);
+
+  // Marshal Safety Huts & Tire Barrier Stacks around sharp corners
+  const hutMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+  const hutRoofMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 });
+  const tireRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.85 });
+  for (let i = 20; i < track.count; i += 65) {
+    const s = track.samples[i];
+    const side = (i / 65) % 2 === 0 ? 1 : -1;
+    const hx = s.x + s.rx * (BARRIER_OFFSET + 8.5) * side;
+    const hz = s.z + s.rz * (BARRIER_OFFSET + 8.5) * side;
+    const hut = new THREE.Group();
+    hut.position.set(hx, s.y, hz);
+    hut.rotation.y = Math.atan2(s.tx, s.tz);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 4.2), hutMat);
+    body.position.y = 1.7;
+    const hRoof = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.5, 5.0), hutRoofMat);
+    hRoof.position.y = 3.6;
+    hut.add(body, hRoof);
+    world.add(hut);
+
+    // Tire barrier stack beside hut on sharp bends
+    if (s.curvAbs > 0.0025) {
+      for (let t = 0; t < 4; t++) {
+        const tire = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.8, 10), t % 2 === 0 ? tireMat : tireRedMat);
+        tire.position.set(
+          s.x + s.rx * (BARRIER_OFFSET - 1.4) * side + s.tx * (t * 2.3 - 3.5),
+          s.y + 0.9,
+          s.z + s.rz * (BARRIER_OFFSET - 1.4) * side + s.tz * (t * 2.3 - 3.5)
+        );
+        world.add(tire);
+      }
+    }
+  }
+
+  // Spectator Canopy Tents around Inner Arena (S1) & Valley Hairpin (S3)
+  const tentColors = [0x3b82f6, 0xef4444, 0xf59e0b, 0x10b981, 0xf8fafc];
+  for (const lmIdx of [1, 4]) {
+    const ls = track.samples[track.landmarks[lmIdx].sampleIndex];
+    for (let k = 0; k < 5; k++) {
+      const ox = ls.x + ls.rx * (BARRIER_OFFSET + 20 + k * 8) + ls.tx * ((k - 2) * 18);
+      const oz = ls.z + ls.rz * (BARRIER_OFFSET + 20 + k * 8) + ls.tz * ((k - 2) * 18);
+      const ty = evalTerrain(ox, oz).y;
+      if (ty < 12) continue;
+      const tent = new THREE.Mesh(
+        new THREE.ConeGeometry(5.5, 5.2, 4),
+        new THREE.MeshStandardMaterial({ color: tentColors[k % tentColors.length], roughness: 0.7 })
+      );
+      tent.position.set(ox, ty + 2.6, oz);
+      tent.rotation.y = Math.PI / 4 + k * 0.2;
+      world.add(tent);
+    }
+  }
+
+  // Coastal Sailboats floating in the Ocean beside S4 Golden Beach!
+  const boats = [];
+  for (let i = 0; i < 6; i++) {
+    const boat = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.2, 16), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }));
+    hull.position.y = 1.0;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 18, 6), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+    mast.position.y = 10;
+    const sail = new THREE.Mesh(new THREE.ConeGeometry(6.2, 14, 3), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3e0, emissiveIntensity: 0.12, side: THREE.DoubleSide }));
+    sail.position.set(0, 10.5, 1.5);
+    sail.scale.set(0.12, 1, 1);
+    boat.add(hull, mast, sail);
+    boat.position.set(b.minX - 240 - i * 190, 0.2, b.minZ + 380 + i * 360);
+    boat.rotation.y = 0.2 + i * 0.35;
+    world.add(boat);
+    boats.push(boat);
+  }
 
   // 19. Bold Colored Sector Ribbon Overlay visible in Orbit Overview
   const haloGroup = new THREE.Group();
@@ -1198,6 +1388,11 @@ export function buildCircuitWorld(scene, renderer, track) {
     rockCount: rocksPlaced,
     update(dt, carPos) {
       timeUniform.value += dt;
+      // Gentle bobbing motion for coastal sailboats
+      for (let i = 0; i < boats.length; i++) {
+        boats[i].rotation.z = Math.sin(timeUniform.value * 1.1 + i) * 0.06;
+        boats[i].position.y = 0.2 + Math.sin(timeUniform.value * 1.6 + i * 1.3) * 0.25;
+      }
       // Dynamically follow player car with texel-snapped directional shadow frustum!
       if (carPos) {
         const snap = 2.0;

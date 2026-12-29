@@ -1,79 +1,85 @@
 // =============================================================================
-// Apexia Grand Endurance Circuit (v3 — Mountain, Sparse Forest & Coastal Beach)
+// Apexia Grand Endurance Circuit (v5 — Denser, More Complex ~30 km Multi-Biome)
 // Single source of truth for 3D geometry, terrain elevation, biomes, physics,
-// and minimap. Steep realistic climbs up to ~420 m and plunges to ocean level!
+// and minimap. Smoothly interpolated tangents/banking/pitch (zero bounce/hop!).
 // Calibrated so a 350 km/h top-speed car completes 1 lap in ~10:00 (600 s).
 // =============================================================================
 
 export const CONTROL_POINTS = [
-  // S1: Coastal Valley Pit Straight -> Rolling Sparse Forest Inner Arena
-  { x: 0.34, y: 0.87, e: 18,  biome: 'coast' },    // 0: Start/Finish (just above beach!)
-  { x: 0.56, y: 0.87, e: 24,  biome: 'forest' },   // 1: Pit Straight slight rise
-  { x: 0.73, y: 0.86, e: 48,  biome: 'forest' },   // 2: T1 uphill braking
-  { x: 0.86, y: 0.82, e: 74,  biome: 'forest' },   // 3: T1 Forest Sweeper
-  { x: 0.89, y: 0.71, e: 98,  biome: 'forest' },   // 4: Outer East climb
-  { x: 0.74, y: 0.70, e: 82,  biome: 'forest' },   // 5: Dip into Inner Arena grove
-  { x: 0.61, y: 0.72, e: 62,  biome: 'forest' },   // 6: Arena valley floor
-  { x: 0.57, y: 0.62, e: 92,  biome: 'forest' },   // 7: Inner Arena Hairpin rise
-  { x: 0.72, y: 0.59, e: 132, biome: 'forest' },   // 8: Climb toward foothills
-  { x: 0.86, y: 0.57, e: 186, biome: 'mountain' }, // 9: Mountain Foothill Gate
+  // S1: Coastal Valley Pit Straight -> Chicane -> Dense Forest Inner Arena
+  { x: 0.34, y: 0.87, e: 18,  biome: 'coast' },    // 0: Start/Finish
+  { x: 0.54, y: 0.87, e: 22,  biome: 'forest' },   // 1: Pit Straight mid
+  { x: 0.69, y: 0.86, e: 36,  biome: 'forest' },   // 2: T1 braking zone
+  { x: 0.78, y: 0.81, e: 52,  biome: 'forest' },   // 3: T1-T2 chicane right
+  { x: 0.86, y: 0.83, e: 66,  biome: 'forest' },   // 4: T3 outer sweep
+  { x: 0.90, y: 0.73, e: 88,  biome: 'forest' },   // 5: East hill climb
+  { x: 0.78, y: 0.69, e: 76,  biome: 'forest' },   // 6: Forest dive
+  { x: 0.68, y: 0.74, e: 58,  biome: 'forest' },   // 7: Inner chicane dip
+  { x: 0.58, y: 0.68, e: 74,  biome: 'forest' },   // 8: Inner Arena entry
+  { x: 0.60, y: 0.58, e: 96,  biome: 'forest' },   // 9: Inner Arena hairpin
+  { x: 0.73, y: 0.60, e: 118, biome: 'forest' },   // 10: Arena exit esses
+  { x: 0.86, y: 0.58, e: 162, biome: 'mountain' }, // 11: Foothill gate
 
-  // S2: Alpine Mountain Pass (STEEP dramatic climbs & switchbacks to 420 m!)
-  { x: 0.91, y: 0.45, e: 268, biome: 'mountain' }, // 10: Steep Cliff Ascent
-  { x: 0.90, y: 0.28, e: 365, biome: 'mountain' }, // 11: High Ridge Ledge
-  { x: 0.84, y: 0.14, e: 420, biome: 'mountain' }, // 12: Eagle Summit (+420m Peak!)
-  { x: 0.72, y: 0.12, e: 356, biome: 'mountain' }, // 13: Plunging Crest
-  { x: 0.68, y: 0.27, e: 274, biome: 'mountain' }, // 14: Dive into Central Switchback
-  { x: 0.78, y: 0.37, e: 318, biome: 'mountain' }, // 15: East Mountain Pocket climb
-  { x: 0.69, y: 0.48, e: 215, biome: 'mountain' }, // 16: Central Hub Overlook plunge
-  { x: 0.57, y: 0.45, e: 162, biome: 'forest' },   // 17: Back down into canopy pass
-  { x: 0.57, y: 0.28, e: 245, biome: 'mountain' }, // 18: Climb second mountain spur
-  { x: 0.51, y: 0.14, e: 310, biome: 'mountain' }, // 19: North Pass Crest (+310m)
+  // S2: Alpine Mountain Pass (complex switchbacks & dramatic summit 380m!)
+  { x: 0.92, y: 0.47, e: 228, biome: 'mountain' }, // 12: Steep cliff ascent
+  { x: 0.83, y: 0.41, e: 278, biome: 'mountain' }, // 13: Switchback 1
+  { x: 0.91, y: 0.30, e: 332, biome: 'mountain' }, // 14: High ridge ledge
+  { x: 0.84, y: 0.16, e: 382, biome: 'mountain' }, // 15: Eagle Summit (+382m!)
+  { x: 0.72, y: 0.13, e: 325, biome: 'mountain' }, // 16: Ridge crest drop
+  { x: 0.68, y: 0.27, e: 248, biome: 'mountain' }, // 17: Central switchback dive
+  { x: 0.77, y: 0.36, e: 282, biome: 'mountain' }, // 18: Pocket hairpin
+  { x: 0.68, y: 0.49, e: 186, biome: 'mountain' }, // 19: Hub Overlook plunge
+  { x: 0.57, y: 0.46, e: 145, biome: 'forest' },   // 20: Canopy pass
+  { x: 0.58, y: 0.30, e: 215, biome: 'mountain' }, // 21: Second spur climb
+  { x: 0.51, y: 0.15, e: 272, biome: 'mountain' }, // 22: North Pass crest
 
-  // S3: Canyon Forest Infield (Plunging downhill esses -> deep valley -> hill climb)
-  { x: 0.39, y: 0.14, e: 228, biome: 'forest' },   // 20: Downhill forest entry
-  { x: 0.43, y: 0.33, e: 138, biome: 'forest' },   // 21: Fast canyon descent
-  { x: 0.48, y: 0.54, e: 84,  biome: 'forest' },   // 22: Mid-forest straight
-  { x: 0.41, y: 0.68, e: 46,  biome: 'forest' },   // 23: Deepest Valley Hairpin
-  { x: 0.34, y: 0.52, e: 96,  biome: 'forest' },   // 24: Rolling forest climb
-  { x: 0.29, y: 0.33, e: 154, biome: 'forest' },   // 25: Upper woodland ridge
-  { x: 0.29, y: 0.16, e: 112, biome: 'forest' },   // 26: Descent toward the coast
+  // S3: Complex Canyon Woodland Infield (tight S-curves & valley loop)
+  { x: 0.40, y: 0.14, e: 198, biome: 'forest' },   // 23: Downhill entry
+  { x: 0.46, y: 0.28, e: 138, biome: 'forest' },   // 24: Canyon S1
+  { x: 0.39, y: 0.39, e: 102, biome: 'forest' },   // 25: Canyon S2
+  { x: 0.48, y: 0.53, e: 72,  biome: 'forest' },   // 26: Mid-forest straight
+  { x: 0.41, y: 0.69, e: 44,  biome: 'forest' },   // 27: Deep Valley Hairpin
+  { x: 0.33, y: 0.56, e: 76,  biome: 'forest' },   // 28: Valley climb
+  { x: 0.35, y: 0.42, e: 112, biome: 'forest' },   // 29: Upper S-curve
+  { x: 0.28, y: 0.30, e: 140, biome: 'forest' },   // 30: Woodland ridge
+  { x: 0.30, y: 0.16, e: 96,  biome: 'forest' },   // 31: Drop toward coast
 
-  // S4: Coastal Beachfront & Oceanfront Viaduct (sweeping ocean shoreline!)
-  { x: 0.17, y: 0.15, e: 32,  biome: 'coast' },    // 27: Oceanview Cliff drop!
-  { x: 0.09, y: 0.27, e: 11,  biome: 'coast' },    // 28: Golden Beach Corner
-  { x: 0.18, y: 0.41, e: 22,  biome: 'coast' },    // 29: Coastal Dune Sweep
-  { x: 0.16, y: 0.57, e: 10,  biome: 'coast' },    // 30: Shoreline Viaduct
-  { x: 0.08, y: 0.65, e: 9,   biome: 'coast' },    // 31: Lighthouse Outer Bend
+  // S4: Coastal Beachfront & Headland Sweepers
+  { x: 0.18, y: 0.14, e: 34,  biome: 'coast' },    // 32: Cliff drop to sea
+  { x: 0.10, y: 0.24, e: 14,  biome: 'coast' },    // 33: Golden Beach bend
+  { x: 0.19, y: 0.36, e: 26,  biome: 'coast' },    // 34: Coastal dune chicane
+  { x: 0.12, y: 0.49, e: 14,  biome: 'coast' },    // 35: Beachfront viaduct
+  { x: 0.20, y: 0.60, e: 20,  biome: 'coast' },    // 36: Headland loop
+  { x: 0.09, y: 0.65, e: 12,  biome: 'coast' },    // 37: Lighthouse outer bend
 
-  // S5: Coastal Thunder Straight (350 km/j seaside sprint back to Start/Finish!)
-  { x: 0.09, y: 0.80, e: 12,  biome: 'coast' },    // 32: Beach launch corner
-  { x: 0.20, y: 0.87, e: 15,  biome: 'coast' },    // 33: Full-throttle seaside straight
+  // S5: Seaside Thunder Straight (350 km/h sprint back to Start/Finish!)
+  { x: 0.10, y: 0.80, e: 14,  biome: 'coast' },    // 38: Beach launch corner
+  { x: 0.21, y: 0.87, e: 16,  biome: 'coast' },    // 39: Full-throttle straight
 ];
 
 export const SECTORS = [
-  { id: 0, code: 'S1', name: 'Forest Arena',      biome: 'forest',   color: '#3b82f6', startPt: 0,  endPt: 9  },
-  { id: 1, code: 'S2', name: 'Mountain Pass',     biome: 'mountain', color: '#22c55e', startPt: 9,  endPt: 19 },
-  { id: 2, code: 'S3', name: 'Canyon Woodland',   biome: 'forest',   color: '#f59e0b', startPt: 19, endPt: 26 },
-  { id: 3, code: 'S4', name: 'Coastal Beach',     biome: 'coast',    color: '#06b6d4', startPt: 26, endPt: 31 },
-  { id: 4, code: 'S5', name: 'Seaside Straight',  biome: 'coast',    color: '#ef4444', startPt: 31, endPt: 34 },
+  { id: 0, code: 'S1', name: 'Forest Arena',      biome: 'forest',   color: '#3b82f6', startPt: 0,  endPt: 11 },
+  { id: 1, code: 'S2', name: 'Mountain Pass',     biome: 'mountain', color: '#22c55e', startPt: 11, endPt: 22 },
+  { id: 2, code: 'S3', name: 'Canyon Woodland',   biome: 'forest',   color: '#f59e0b', startPt: 22, endPt: 31 },
+  { id: 3, code: 'S4', name: 'Coastal Beach',     biome: 'coast',    color: '#06b6d4', startPt: 31, endPt: 37 },
+  { id: 4, code: 'S5', name: 'Seaside Straight',  biome: 'coast',    color: '#ef4444', startPt: 37, endPt: 40 },
 ];
 
 export const BIOME_LABELS = {
   coast: 'Pantai',
-  forest: 'Hutan Ringan',
+  forest: 'Hutan',
   mountain: 'Gunung',
 };
 
 export const LANDMARKS = [
   { pt: 0,  label: 'Start / Finish',    kind: 'sf' },
-  { pt: 7,  label: 'Forest Arena',      kind: 'arena' },
-  { pt: 12, label: 'Eagle Summit 420m', kind: 'summit' },
-  { pt: 16, label: 'Hub Overlook',      kind: 'hub' },
-  { pt: 23, label: 'Valley Hairpin',    kind: 'hairpin' },
-  { pt: 28, label: 'Golden Beach',      kind: 'lake' },
-  { pt: 31, label: 'Lighthouse Bend',   kind: 'lake' },
-  { pt: 33, label: 'Seaside Straight',  kind: 'fast' },
+  { pt: 9,  label: 'Forest Arena',      kind: 'arena' },
+  { pt: 15, label: 'Eagle Summit 382m', kind: 'summit' },
+  { pt: 19, label: 'Hub Overlook',      kind: 'hub' },
+  { pt: 27, label: 'Valley Hairpin',    kind: 'hairpin' },
+  { pt: 33, label: 'Golden Beach',      kind: 'lake' },
+  { pt: 37, label: 'Lighthouse Bend',   kind: 'lake' },
+  { pt: 39, label: 'Seaside Straight',  kind: 'fast' },
 ];
 
 export const ROAD_WIDTH = 22;
@@ -93,7 +99,7 @@ function catmullRom(p0, p1, p2, p3, t) {
   );
 }
 
-export function buildTrackData(samplesPerSeg = 36) {
+export function buildTrackData(samplesPerSeg = 32) {
   const n = CONTROL_POINTS.length;
   const raw = [];
   for (let i = 0; i < n; i++) {
@@ -106,7 +112,7 @@ export function buildTrackData(samplesPerSeg = 36) {
       raw.push({
         nx: catmullRom(p0.x, p1.x, p2.x, p3.x, t),
         nz: catmullRom(p0.y, p1.y, p2.y, p3.y, t),
-        e: Math.max(7.5, catmullRom(p0.e, p1.e, p2.e, p3.e, t)),
+        e: Math.max(9.0, catmullRom(p0.e, p1.e, p2.e, p3.e, t)),
         ptIndex: i,
         biome: p1.biome,
       });
@@ -124,16 +130,18 @@ export function buildTrackData(samplesPerSeg = 36) {
     rawTotal += d;
   }
 
-  // Smooth elevation slightly so crests and valleys feel thrilling yet drivable (no harsh kinks)
-  const smoothE = new Float64Array(M);
-  for (let i = 0; i < M; i++) {
-    let sum = 0;
-    for (let k = -10; k <= 10; k++) sum += raw[(i + k + M) % M].e;
-    smoothE[i] = sum / 21;
+  // Double-pass Gaussian-like elevation smoothing (silky climbs & zero bumps!)
+  const tmpE = new Float64Array(M);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < M; i++) {
+      let sum = 0;
+      for (let k = -10; k <= 10; k++) sum += raw[(i + k + M) % M].e;
+      tmpE[i] = sum / 21;
+    }
+    for (let i = 0; i < M; i++) raw[i].e = tmpE[i];
   }
-  for (let i = 0; i < M; i++) raw[i].e = smoothE[i];
 
-  // Raw curvature (scale-invariant chord scaled with samplesPerSeg)
+  // Scale-invariant curvature chord
   const chord = Math.max(4, Math.round(samplesPerSeg * 0.28));
   const rawCurv = new Float64Array(M);
   for (let i = 0; i < M; i++) {
@@ -146,16 +154,15 @@ export function buildTrackData(samplesPerSeg = 36) {
     const l2 = Math.hypot(v2x, v2z) || 1e-6;
     const dot = Math.max(-1, Math.min(1, (v1x * v2x + v1z * v2z) / (l1 * l2)));
     const cross = v1x * v2z - v1z * v2x;
-    const sign = cross >= 0 ? 1 : -1;
-    rawCurv[i] = (sign * Math.acos(dot)) / ((l1 + l2) * 0.5);
+    rawCurv[i] = ((cross >= 0 ? 1 : -1) * Math.acos(dot)) / ((l1 + l2) * 0.5);
   }
 
-  // Physics-based speed calibration -> exact ~600s (10:00) at 350 km/h max
-  // Includes realistic uphill drag and downhill speed boost!
-  const V_MIN = 72 / 3.6;
-  const A_LAT = 10.5;
-  const A_ACC = 7.6;
-  const A_BRK = 16.5;
+  // Realistic tighter endurance footprint (~31 km, still ~10:00 @ 350 km/h max!)
+  // Tighter GT/endurance cornering grip yields rich technical speed variation (70–350 km/h)
+  const V_MIN = 68 / 3.6;
+  const A_LAT = 8.2;
+  const A_ACC = 7.2;
+  const A_BRK = 15.5;
 
   function solvePhysics(totalMeters) {
     const meterPerUnit = totalMeters / rawTotal;
@@ -164,7 +171,7 @@ export function buildTrackData(samplesPerSeg = 36) {
     for (let i = 0; i < M; i++) {
       ds[i] = rawSegLen[i] * meterPerUnit;
       const k = Math.abs(rawCurv[i]) / meterPerUnit;
-      const vCorner = k > 1e-5 ? Math.sqrt(A_LAT / (k * 1.45)) : MAX_SPEED_MS;
+      const vCorner = k > 1e-5 ? Math.sqrt(A_LAT / (k * 2.15)) : MAX_SPEED_MS;
       vCap[i] = Math.max(V_MIN, Math.min(MAX_SPEED_MS, vCorner));
     }
     const v = new Float64Array(M);
@@ -175,8 +182,8 @@ export function buildTrackData(samplesPerSeg = 36) {
         const ni = (i + 1) % M;
         const sr = v[i] / MAX_SPEED_MS;
         const slope = (raw[ni].e - raw[i].e) / Math.max(1, ds[i]);
-        const grav = -9.81 * slope * 0.42; // subtle uphill/downhill acceleration feel
-        const effAccel = Math.max(0.8, A_ACC * Math.max(0.24, 1 - 0.68 * sr * sr) + grav);
+        const grav = -9.81 * slope * 0.36;
+        const effAccel = Math.max(0.9, A_ACC * Math.max(0.24, 1 - 0.68 * sr * sr) + grav);
         const vNext = Math.sqrt(Math.max(25, v[i] * v[i] + 2 * effAccel * ds[i]));
         if (vNext < v[ni]) v[ni] = vNext;
       }
@@ -199,7 +206,7 @@ export function buildTrackData(samplesPerSeg = 36) {
     return { meterPerUnit, ds, v, totalTime, cumTime, cumDist, totalMeters };
   }
 
-  let lo = 24000, hi = 60000, phys = null;
+  let lo = 18000, hi = 36000, phys = null;
   for (let it = 0; it < 24; it++) {
     const mid = (lo + hi) * 0.5;
     phys = solvePhysics(mid);
@@ -248,8 +255,7 @@ export function buildTrackData(samplesPerSeg = 36) {
     const i1 = Math.min(M, s.endPt * samplesPerSeg);
     return {
       ...s,
-      i0,
-      i1,
+      i0, i1,
       distKm: (phys.cumDist[i1] - phys.cumDist[i0]) / 1000,
       estTime: phys.cumTime[i1] - phys.cumTime[i0],
     };
@@ -258,8 +264,8 @@ export function buildTrackData(samplesPerSeg = 36) {
   // Tangents, right vectors, banking, grade %
   let maxGradePct = 0;
   for (let i = 0; i < M; i++) {
-    const prev = samples[(i - 1 + M) % M];
-    const next = samples[(i + 1) % M];
+    const prev = samples[(i - 2 + M) % M];
+    const next = samples[(i + 2) % M];
     const dx = next.x - prev.x;
     const dy = next.y - prev.y;
     const dz = next.z - prev.z;
@@ -270,7 +276,7 @@ export function buildTrackData(samplesPerSeg = 36) {
     samples[i].tz = dz / dl;
     samples[i].rx = -dz / hl;
     samples[i].rz = dx / hl;
-    samples[i].banking = Math.max(-0.095, Math.min(0.095, samples[i].curvSigned * 20));
+    samples[i].banking = Math.max(-0.085, Math.min(0.085, samples[i].curvSigned * 14));
     const grade = (dy / hl) * 100;
     samples[i].gradePct = grade;
     if (Math.abs(grade) > maxGradePct) maxGradePct = Math.abs(grade);
@@ -283,14 +289,23 @@ export function buildTrackData(samplesPerSeg = 36) {
     }
   }
 
-  // Smooth banking
+  // Smooth banking & ty so pitch/roll transitions are glass-smooth!
   const smoothBank = new Float64Array(M);
+  const smoothTy = new Float64Array(M);
   for (let i = 0; i < M; i++) {
-    let sum = 0;
-    for (let k = -5; k <= 5; k++) sum += samples[(i + k + M) % M].banking;
-    smoothBank[i] = sum / 11;
+    let sb = 0, st = 0;
+    for (let k = -6; k <= 6; k++) {
+      const sp = samples[(i + k + M) % M];
+      sb += sp.banking;
+      st += sp.ty;
+    }
+    smoothBank[i] = sb / 13;
+    smoothTy[i] = st / 13;
   }
-  for (let i = 0; i < M; i++) samples[i].banking = smoothBank[i];
+  for (let i = 0; i < M; i++) {
+    samples[i].banking = smoothBank[i];
+    samples[i].ty = smoothTy[i];
+  }
 
   // Validate zero self-intersections
   let intersections = 0;
@@ -308,8 +323,8 @@ export function buildTrackData(samplesPerSeg = 36) {
     }
   }
 
-  // Spatial grid hash for fast nearest lookup
-  const CELL = 220;
+  // Spatial grid hash
+  const CELL = 160;
   const grid = new Map();
   for (let i = 0; i < M; i++) {
     const key = `${Math.floor(samples[i].x / CELL)},${Math.floor(samples[i].z / CELL)}`;
@@ -318,6 +333,7 @@ export function buildTrackData(samplesPerSeg = 36) {
     list.push(i);
   }
 
+  // FULLY INTERPOLATED projection (eliminates segment-hop stutter & bounce!)
   function computeProjection(idx, x, z) {
     const s = samples[idx];
     const next = samples[(idx + 1) % M];
@@ -325,32 +341,46 @@ export function buildTrackData(samplesPerSeg = 36) {
     const segZ = next.z - s.z;
     const segLenSq = segX * segX + segZ * segZ || 1;
     const t = Math.max(0, Math.min(1, ((x - s.x) * segX + (z - s.z) * segZ) / segLenSq));
+
     const px = s.x + segX * t;
-    const py = s.y + (next.y - s.y) * t;
+    const pyBase = s.y + (next.y - s.y) * t;
     const pz = s.z + segZ * t;
-    const hl = Math.hypot(segX, segZ) || 1;
-    const rx = -segZ / hl;
-    const rz = segX / hl;
+
+    const txRaw = s.tx + (next.tx - s.tx) * t;
+    const ty = s.ty + (next.ty - s.ty) * t;
+    const tzRaw = s.tz + (next.tz - s.tz) * t;
+    const tl = Math.hypot(txRaw, ty, tzRaw) || 1;
+    const tx = txRaw / tl;
+    const tz = tzRaw / tl;
+
+    const rxRaw = s.rx + (next.rx - s.rx) * t;
+    const rzRaw = s.rz + (next.rz - s.rz) * t;
+    const rl = Math.hypot(rxRaw, rzRaw) || 1;
+    const rx = rxRaw / rl;
+    const rz = rzRaw / rl;
+
     const lateral = (x - px) * rx + (z - pz) * rz;
     const bank = s.banking + (next.banking - s.banking) * t;
+    const gradePct = s.gradePct + (next.gradePct - s.gradePct) * t;
+
     return {
       index: idx,
       t, px,
-      py: py + lateral * Math.tan(bank),
+      py: pyBase + lateral * Math.tan(bank),
       pz,
       lateral,
       absDist: Math.abs(lateral),
-      tx: s.tx, ty: s.ty, tz: s.tz,
+      tx, ty, tz,
       rx, rz,
       banking: bank,
       sector: s.sector,
       biome: s.biome,
-      gradePct: s.gradePct,
+      gradePct,
       trackDist: s.dist + (phys.cumDist[idx + 1] - phys.cumDist[idx]) * t,
     };
   }
 
-  function findNearest(x, z, hintIndex = -1, searchRadius = 28) {
+  function findNearest(x, z, hintIndex = -1, searchRadius = 24) {
     let bestIdx = 0;
     let bestDistSq = Infinity;
 
@@ -361,7 +391,7 @@ export function buildTrackData(samplesPerSeg = 36) {
         const d2 = (x - s.x) ** 2 + (z - s.z) ** 2;
         if (d2 < bestDistSq) { bestDistSq = d2; bestIdx = idx; }
       }
-      if (bestDistSq < 150 * 150) return computeProjection(bestIdx, x, z);
+      if (bestDistSq < 120 * 120) return computeProjection(bestIdx, x, z);
     }
 
     const gx0 = Math.floor(x / CELL);
@@ -406,14 +436,18 @@ export function buildTrackData(samplesPerSeg = 36) {
     const a = t1 > t0 ? (wrapped - t0) / (t1 - t0) : 0;
     const s = samples[idx];
     const nS = samples[(idx + 1) % M];
+    const txRaw = s.tx + (nS.tx - s.tx) * a;
+    const ty = s.ty + (nS.ty - s.ty) * a;
+    const tzRaw = s.tz + (nS.tz - s.tz) * a;
+    const tl = Math.hypot(txRaw, ty, tzRaw) || 1;
     return {
       index: idx,
       x: s.x + (nS.x - s.x) * a,
       y: s.y + (nS.y - s.y) * a,
       z: s.z + (nS.z - s.z) * a,
-      tx: s.tx + (nS.tx - s.tx) * a,
-      ty: s.ty + (nS.ty - s.ty) * a,
-      tz: s.tz + (nS.tz - s.tz) * a,
+      tx: txRaw / tl,
+      ty,
+      tz: tzRaw / tl,
       rx: s.rx + (nS.rx - s.rx) * a,
       rz: s.rz + (nS.rz - s.rz) * a,
       banking: s.banking + (nS.banking - s.banking) * a,
@@ -422,7 +456,7 @@ export function buildTrackData(samplesPerSeg = 36) {
       dist: phys.cumDist[idx] + (phys.cumDist[idx + 1] - phys.cumDist[idx]) * a,
       sector: s.sector,
       biome: s.biome,
-      gradePct: s.gradePct,
+      gradePct: s.gradePct + (nS.gradePct - s.gradePct) * a,
       time: wrapped,
     };
   }

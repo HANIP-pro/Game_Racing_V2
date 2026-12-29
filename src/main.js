@@ -17,7 +17,7 @@ import { createCarModel } from './carBuilder.js';
 import { createParticleSystem } from './particles.js';
 import { createPostFX } from './postfx.js';
 
-const track = buildTrackData(36);
+const track = buildTrackData(32);
 
 // DOM refs
 const viewport = document.getElementById('viewport');
@@ -208,6 +208,9 @@ let camMode = 'chase';     // 'chase' | 'hood' | 'heli'
 const state = {
   x: track.samples[0].x,
   y: track.samples[0].y,
+  smoothY: track.samples[0].y,
+  smoothPitch: 0,
+  smoothRoll: 0,
   z: track.samples[0].z,
   yaw: Math.atan2(track.samples[0].tx, track.samples[0].tz),
   speed: 0,                // m/s
@@ -222,6 +225,7 @@ const state = {
   biome: 'coast',
   braking: false,
   onGrass: false,
+  sparkCooldown: 0,
 };
 
 const input = {
@@ -331,6 +335,9 @@ function teleportToSample(idx) {
   const s = track.samples[safe];
   state.x = s.x;
   state.y = s.y;
+  state.smoothY = s.y;
+  state.smoothPitch = -Math.asin(Math.max(-0.35, Math.min(0.35, s.ty)));
+  state.smoothRoll = s.banking * 0.7;
   state.z = s.z;
   state.yaw = Math.atan2(s.tx, s.tz);
   state.speed = mode === 'auto' ? s.speedMs : 0;
@@ -458,18 +465,25 @@ function stepDrive(dt) {
   state.onGrass = near.absDist > ROAD_WIDTH * 0.5 + 0.8;
 
   const maxLat = BARRIER_OFFSET - 1.5;
+  state.sparkCooldown = Math.max(0, state.sparkCooldown - dt);
   if (near.absDist > maxLat) {
     const sign = near.lateral >= 0 ? 1 : -1;
+    // Clamp gently onto barrier plane (no harsh bounce!)
     state.x = near.px + near.rx * maxLat * sign;
     state.z = near.pz + near.rz * maxLat * sign;
-    // Emit bright orange sparks when scraping guardrails at speed!
-    if (Math.abs(state.speed) > 10) {
-      particles.emitSparks(state.x + near.rx * 1.1 * sign, state.y, state.z + near.rz * 1.1 * sign, -near.rx * sign, -near.rz * sign, 12);
-    }
-    state.speed *= 0.82;
+
+    // Smooth wall-slide deflection instead of per-frame stuttering speed *= 0.82
     const wallYaw = Math.atan2(near.tx, near.tz);
     const diff = Math.atan2(Math.sin(wallYaw - state.yaw), Math.cos(wallYaw - state.yaw));
-    state.yaw += diff * 0.35;
+    const grazeFactor = Math.abs(Math.sin(diff));
+    state.yaw += diff * Math.min(1, dt * 11.0);
+    // Light friction drag only proportional to impact angle
+    state.speed *= Math.max(0.75, 1.0 - (0.35 + grazeFactor * 2.2) * dt);
+
+    if (Math.abs(state.speed) > 10 && state.sparkCooldown <= 0) {
+      particles.emitSparks(state.x + near.rx * 1.1 * sign, state.y, state.z + near.rz * 1.1 * sign, -near.rx * sign, -near.rz * sign, 10);
+      state.sparkCooldown = 0.08;
+    }
   }
   state.biome = near.biome || track.sectors[near.sector].biome;
 
@@ -523,6 +537,8 @@ function stepAutopilot(dt) {
     tz: st.tz,
     banking: st.banking,
     sector: st.sector,
+    biome: st.biome,
+    gradePct: st.gradePct,
     trackDist: st.dist,
   };
 }
@@ -600,6 +616,9 @@ function drawMinimap() {
 // 7. Main Render Loop
 // =============================================================================
 let lastTs = performance.now();
+let physAccum = 0;
+const FIXED_DT = 1 / 120; // silky rock-solid 120 Hz physics eliminates all stutter/bounce!
+let lastNear = track.findNearest(state.x, state.z, 0);
 const carTargetPos = new THREE.Vector3();
 const carLookTarget = new THREE.Vector3();
 
@@ -621,36 +640,48 @@ function updateHUD(near) {
 }
 
 function animate(now) {
-  const dt = Math.min(0.05, (now - lastTs) / 1000);
+  const frameDt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
   lastTs = now;
 
-  let near;
-  if (mode === 'auto') {
-    near = stepAutopilot(dt);
-  } else if (mode === 'drive') {
-    near = stepDrive(dt);
+  let near = lastNear;
+  if (mode === 'auto' || mode === 'drive') {
+    physAccum += frameDt;
+    let steps = 0;
+    while (physAccum >= FIXED_DT && steps < 8) {
+      near = mode === 'auto' ? stepAutopilot(FIXED_DT) : stepDrive(FIXED_DT);
+      physAccum -= FIXED_DT;
+      steps++;
+    }
+    if (steps === 0) near = mode === 'auto' ? stepAutopilot(frameDt) : stepDrive(frameDt);
+    lastNear = near;
   } else {
-    // Keep car parked cleanly on track while orbiting
     near = track.findNearest(state.x, state.z, state.sampleIdx);
+    lastNear = near;
     orbit.update();
   }
 
-  // Update 3D car transform (follow road slope & banking smoothly)
+  // Smoothly damp suspension height, pitch & banking (zero discrete popping!)
   const speedNorm = Math.min(1, Math.abs(state.speed) / MAX_SPEED_MS);
-  state.wheelSpin += (state.speed * dt) / 0.36;
-  carModel.root.position.set(state.x, state.y + 0.04, state.z);
-  const pitch = -Math.asin(Math.max(-0.4, Math.min(0.4, near.ty)));
+  const targetPitch = -Math.asin(Math.max(-0.35, Math.min(0.35, near.ty || 0)));
+  const targetRoll = (near.banking || 0) * 0.7;
+  const suspDamp = 1 - Math.exp(-18 * frameDt);
+  state.smoothY += (state.y - state.smoothY) * suspDamp;
+  state.smoothPitch += (targetPitch - state.smoothPitch) * suspDamp;
+  state.smoothRoll += (targetRoll - state.smoothRoll) * suspDamp;
+
+  state.wheelSpin += (state.speed * frameDt) / 0.36;
+  carModel.root.position.set(state.x, state.smoothY + 0.04, state.z);
   carModel.root.rotation.order = 'YXZ';
-  carModel.root.rotation.set(pitch, state.yaw, near.banking * 0.7);
+  carModel.root.rotation.set(state.smoothPitch, state.yaw, state.smoothRoll);
   carModel.setSteerAndSpin(state.steer * 0.55, state.wheelSpin, state.braking, speedNorm);
 
   // Update animated world (clouds, ocean waves, cloth flags/awnings, car-following shadow map)
-  worldBundle.update(dt, mode === 'orbit' ? null : state);
+  worldBundle.update(frameDt, mode === 'orbit' ? null : state);
 
   // Update GPU particles (smoke, biome spray, sparks, rain)
-  particles.update(dt, state, camera);
+  particles.update(frameDt, state, camera);
 
-  // Dynamic camera
+  // Dynamic camera with frame-rate-independent exponential smoothing!
   if (mode !== 'orbit') {
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
@@ -658,23 +689,22 @@ function animate(now) {
     if (camMode === 'chase') {
       const isPortrait = window.innerHeight > window.innerWidth;
       const dist = (isPortrait ? 13.5 : 10.6) + speedNorm * 2.2;
-      const camH = (isPortrait ? 5.2 : 4.2) + speedNorm * 0.35 - (near.ty || 0) * 6.5;
-      carTargetPos.set(state.x - fwdX * dist, state.y + camH, state.z - fwdZ * dist);
-      carLookTarget.set(state.x + fwdX * 18, state.y + (isPortrait ? 1.0 : 1.5) + (near.ty || 0) * 18, state.z + fwdZ * 18);
-      camera.fov = THREE.MathUtils.lerp(camera.fov, (isPortrait ? 66 : 60) + speedNorm * 14, dt * 5);
+      const camH = (isPortrait ? 5.2 : 4.2) + speedNorm * 0.35 - (near.ty || 0) * 5.2;
+      carTargetPos.set(state.x - fwdX * dist, state.smoothY + camH, state.z - fwdZ * dist);
+      carLookTarget.set(state.x + fwdX * 18, state.smoothY + (isPortrait ? 1.0 : 1.5) + (near.ty || 0) * 14, state.z + fwdZ * 18);
+      camera.fov = THREE.MathUtils.lerp(camera.fov, (isPortrait ? 66 : 60) + speedNorm * 14, 1 - Math.exp(-6 * frameDt));
     } else if (camMode === 'hood') {
-      carTargetPos.set(state.x + fwdX * 0.65, state.y + 1.58, state.z + fwdZ * 0.65);
-      carLookTarget.set(state.x + fwdX * 42, state.y + 1.35 + near.ty * 30, state.z + fwdZ * 42);
-      camera.fov = THREE.MathUtils.lerp(camera.fov, 68 + speedNorm * 12, dt * 5);
+      carTargetPos.set(state.x + fwdX * 0.65, state.smoothY + 1.58, state.z + fwdZ * 0.65);
+      carLookTarget.set(state.x + fwdX * 42, state.smoothY + 1.35 + (near.ty || 0) * 28, state.z + fwdZ * 42);
+      camera.fov = THREE.MathUtils.lerp(camera.fov, 68 + speedNorm * 12, 1 - Math.exp(-6 * frameDt));
     } else {
-      // Heli high chase
-      carTargetPos.set(state.x - fwdX * 34, state.y + 28, state.z - fwdZ * 34);
-      carLookTarget.set(state.x + fwdX * 12, state.y + 1, state.z + fwdZ * 12);
-      camera.fov = THREE.MathUtils.lerp(camera.fov, 56, dt * 4);
+      carTargetPos.set(state.x - fwdX * 34, state.smoothY + 28, state.z - fwdZ * 34);
+      carLookTarget.set(state.x + fwdX * 12, state.smoothY + 1, state.z + fwdZ * 12);
+      camera.fov = THREE.MathUtils.lerp(camera.fov, 56, 1 - Math.exp(-5 * frameDt));
     }
     camera.updateProjectionMatrix();
 
-    const lerpRate = camMode === 'hood' ? 1 : Math.min(1, dt * 8.5);
+    const lerpRate = camMode === 'hood' ? 1 : (1 - Math.exp(-12 * frameDt));
     smoothCamPos.lerp(carTargetPos, lerpRate);
     smoothLookAt.lerp(carLookTarget, lerpRate);
     camera.position.copy(smoothCamPos);
