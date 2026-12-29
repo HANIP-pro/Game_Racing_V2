@@ -15,7 +15,7 @@ import {
   BARRIER_OFFSET,
   MAX_SPEED_MS,
 } from './trackData.js?v=18';
-import { buildCircuitWorld } from './sceneBuilder.js?v=18';
+import { buildCircuitWorld } from './sceneBuilder.js?v=19';
 import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=18';
 import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=18';
 import { createAiController, DIFFICULTY_CFG } from './aiRacers.js';

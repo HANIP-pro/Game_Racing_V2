@@ -778,57 +778,82 @@ function buildSwampWater(bounds, swampWaterY, timeUniform) {
   return mesh;
 }
 
-function buildRiverBridge(sample) {
+function buildRiverBridge(track, centerIdx) {
   const grp = new THREE.Group();
-  grp.position.set(sample.x, sample.y, sample.z);
-  const hl = Math.hypot(sample.tx, sample.tz) || 1;
-  grp.rotation.order = 'YXZ';
-  grp.rotation.y = Math.atan2(sample.tx, sample.tz);
-  grp.rotation.x = -Math.atan2(sample.ty, hl);
-
-  const spanLen = 148;
   const deckMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.78, metalness: 0.2 });
   const archMat = new THREE.MeshStandardMaterial({ color: 0x0891b2, roughness: 0.36, metalness: 0.62 });
   const pierMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88, metalness: 0.12 });
   const cableMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.4, metalness: 0.65 });
 
-  // Under-deck steel box girder placed cleanly BELOW the road & embankment skirt (zero road clipping!)
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + BARRIER_OFFSET * 0.9, 3.2, spanLen), deckMat);
-  deck.position.y = -4.6;
-  grp.add(deck);
+  // Sample exact road spline so curved river bridges NEVER cut into the asphalt, kerbs, or guardrails!
+  const halfSpan = 4;
+  const N = track.count;
+  const pts = [];
+  for (let k = -halfSpan; k <= halfSpan; k++) {
+    pts.push(track.samples[((centerIdx + k) % N + N) % N]);
+  }
 
-  // Twin graceful parabolic side arches clear of the road shoulders!
-  const archOffsetX = BARRIER_OFFSET + 2.2;
-  for (const side of [-1, 1]) {
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(62, 2.2, 8, 28, Math.PI), archMat);
-    arch.rotation.y = Math.PI / 2;
-    arch.scale.set(1.0, 0.48, 1.0);
-    arch.position.set(archOffsetX * side, 0.2, 0);
-    grp.add(arch);
+  const archOffset = BARRIER_OFFSET + 5.6; // cleanly outside guardrails, shoulders & curves!
+  const deckWidth = BARRIER_OFFSET * 2 + 11.4;
+  const archPeak = 28.0;
 
-    // Vertical suspender cables
-    for (let z = -48; z <= 48; z += 16) {
-      const ratio = z / 62;
-      if (Math.abs(ratio) >= 0.96) continue;
-      const archH = Math.sqrt(Math.max(0.01, 1 - ratio * ratio)) * 62 * 0.48;
-      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, archH + 3.6, 6), cableMat);
-      cable.position.set(archOffsetX * side, archH * 0.5 - 1.4, z);
-      grp.add(cable);
+  // Segmented under-deck girder following EVERY curve & grade strictly BELOW road asphalt
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    const segLen = Math.hypot(dx, dy, dz) + 1.2;
+    const segHoriz = Math.hypot(dx, dz) || 1;
+    const girder = new THREE.Mesh(new THREE.BoxGeometry(deckWidth, 2.6, segLen), deckMat);
+    girder.position.set((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 3.9, (a.z + b.z) * 0.5);
+    girder.rotation.order = 'YXZ';
+    girder.rotation.y = Math.atan2(dx, dz);
+    girder.rotation.x = -Math.atan2(dy, segHoriz);
+    grp.add(girder);
+  }
+
+  // Twin spline-hugging parabolic arches strictly outside BOTH guardrails
+  const leftArchPts = [];
+  const rightArchPts = [];
+  for (let i = 0; i < pts.length; i++) {
+    const s = pts[i];
+    const t = i / (pts.length - 1);
+    const archH = Math.sin(t * Math.PI) * archPeak;
+    const baseL = getEdgePoint(s, -archOffset);
+    const baseR = getEdgePoint(s, archOffset);
+    leftArchPts.push(new THREE.Vector3(baseL.x, baseL.y - 1.2 + archH, baseL.z));
+    rightArchPts.push(new THREE.Vector3(baseR.x, baseR.y - 1.2 + archH, baseR.z));
+
+    // Vertical suspender cables strictly outside guardrail (skip ends)
+    if (i > 0 && i < pts.length - 1 && archH > 3.0) {
+      for (const [bp, sideSign] of [[baseL, -1], [baseR, 1]]) {
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, archH + 2.8, 6), cableMat);
+        cable.position.set(bp.x, bp.y - 2.6 + (archH + 2.8) * 0.5, bp.z);
+        grp.add(cable);
+      }
+      // Subtle concrete abutment block under cable base outside guardrail
+      if (i === 2 || i === 4 || i === 6) {
+        const lp = leftArchPts[i];
+        const rp = rightArchPts[i];
+        const span = lp.distanceTo(rp);
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(span, 1.15, 1.45), archMat);
+        brace.position.set((lp.x + rp.x) * 0.5, (lp.y + rp.y) * 0.5, (lp.z + rp.z) * 0.5);
+        brace.rotation.y = Math.atan2(s.tx, s.tz);
+        grp.add(brace);
+      }
     }
   }
 
-  // Overhead cross-braces linking the twin arches
-  for (const z of [-24, 0, 24]) {
-    const h = Math.sqrt(1 - (z / 62) ** 2) * 62 * 0.48 + 0.2;
-    const brace = new THREE.Mesh(new THREE.BoxGeometry(archOffsetX * 2 + 2.4, 1.2, 1.6), archMat);
-    brace.position.set(0, h, z);
-    grp.add(brace);
-  }
+  grp.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftArchPts), 28, 1.55, 8, false), archMat));
+  grp.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightArchPts), 28, 1.55, 8, false), archMat));
 
-  // Stone piers dropping cleanly into the riverbed
-  for (const pz of [-58, 58]) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + BARRIER_OFFSET * 0.85, 42, 12), pierMat);
-    pier.position.set(0, -25.8, pz);
+  // Grounded stone piers strictly beneath the bridge deck at both banks
+  for (const s of [pts[0], pts[pts.length - 1]]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(deckWidth + 0.8, 42, 10), pierMat);
+    pier.position.set(s.x, s.y - 25.0, s.z);
+    pier.rotation.y = Math.atan2(s.tx, s.tz);
     grp.add(pier);
   }
 
@@ -1264,10 +1289,10 @@ export function buildCircuitWorld(scene, renderer, track) {
       world.add(buildRiverMesh(track.riverPoints, track.riverWaterY, timeUniform));
     }
     world.add(buildSwampWater(b, track.swampWaterY, timeUniform));
-    // 3 Arched River Bridges crossing S4 Lembah Sungai!
+    // 3 Curved Spline-Hugging River Bridges crossing S4 Lembah Sungai (zero road/guardrail clipping!)
     for (const pt of (track.bridgePts || [])) {
-      const bs = track.samples[Math.min(track.count - 1, pt * track.samplesPerSeg)];
-      if (bs) world.add(buildRiverBridge(bs));
+      const bIdx = Math.min(track.count - 1, pt * track.samplesPerSeg);
+      if (track.samples[bIdx]) world.add(buildRiverBridge(track, bIdx));
     }
     // Raised Swamp Boardwalk Causeway Pilings flanking low-lying swamp sections!
     const pilingGeo = new THREE.CylinderGeometry(0.95, 1.15, 18, 7);
@@ -1405,9 +1430,11 @@ export function buildCircuitWorld(scene, renderer, track) {
   sfGroup.add(sfStripe);
   world.add(sfGroup);
 
-  // 11. Emissive Sector Overhead Arches
+  // 11. Emissive Sector Overhead Arches (keep S4 arch clear of Bridge #1 on Map 2!)
   track.sectors.forEach((sec) => {
-    const s = track.samples[sec.id === 0 ? 0 : sec.i0];
+    let archIdx = sec.id === 0 ? 0 : sec.i0;
+    if (track.isValleyMap && sec.id === 3) archIdx = Math.max(0, sec.i0 - 6);
+    const s = track.samples[archIdx];
     const label = sec.id === 0 ? 'START / FINISH' : sec.name;
     world.add(buildOverheadArch(s, sec.code, label, sec.color, ROAD_WIDTH + 9));
   });
