@@ -399,19 +399,15 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
   particles.setWeather(gameConfig.weather, !smooth);
   worldBundle.setEnvironment(gameConfig.timeOfDay, gameConfig.weather, driveFog, smooth);
 
-  // Crisp, WIDE, long-range night headlights (zero blinding bloom glare!)
+  // Crisp, WIDE, glare-free headlights (surface beam projected in shader — zero circles, zero bank clipping!)
   const beamOpacity =
-    gameConfig.timeOfDay === 'night' ? 0.11 :
-    gameConfig.weather === 'fog' ? 0.08 :
-    gameConfig.weather === 'rain' ? 0.05 : 0.025;
+    gameConfig.timeOfDay === 'night' ? 0.05 :
+    gameConfig.weather === 'fog' ? 0.045 :
+    gameConfig.weather === 'rain' ? 0.03 : 0.0;
   const spotIntensity =
-    gameConfig.timeOfDay === 'night' ? 24.0 :
-    gameConfig.weather === 'fog' ? 12.0 :
-    gameConfig.weather === 'rain' ? 6.5 : 0.0;
-  const poolOpacity =
-    gameConfig.timeOfDay === 'night' ? 0.34 :
-    gameConfig.weather === 'fog' ? 0.18 :
-    gameConfig.weather === 'rain' ? 0.11 : 0.0;
+    gameConfig.timeOfDay === 'night' ? 16.0 :
+    gameConfig.weather === 'fog' ? 8.5 :
+    gameConfig.weather === 'rain' ? 5.0 : 0.0;
   if (playerCar && playerCar.beams) {
     for (const b of playerCar.beams) {
       if (b.material && b.material.uniforms && b.material.uniforms.uOpacity) {
@@ -421,11 +417,6 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
   }
   if (playerCar && playerCar.headSpot) {
     playerCar.headSpot.intensity = spotIntensity;
-  }
-  if (playerCar && playerCar.roadLightSlices) {
-    for (const sl of playerCar.roadLightSlices) {
-      sl.mesh.material.opacity = poolOpacity * sl.falloff;
-    }
   }
 
   const isDyn = gameConfig.weatherMode === 'dynamic';
@@ -552,7 +543,6 @@ function setupGridModels() {
     bundle.root.visible = false;
     if (bundle.beams) bundle.beams.forEach((b) => (b.visible = false));
     if (bundle.headSpot) bundle.headSpot.visible = false;
-    if (bundle.roadLightSlices) bundle.roadLightSlices.forEach((sl) => { scene.remove(sl.mesh); sl.mesh.visible = false; });
     if (bundle.nosLight) bundle.nosLight.visible = false;
   }
 
@@ -560,7 +550,6 @@ function setupGridModels() {
   playerCar.root.visible = true;
   if (playerCar.beams) playerCar.beams.forEach((b) => (b.visible = appPhase !== 'menu'));
   if (playerCar.headSpot) playerCar.headSpot.visible = appPhase !== 'menu';
-  if (playerCar.roadLightSlices) playerCar.roadLightSlices.forEach((sl) => { scene.add(sl.mesh); sl.mesh.visible = false; });
   if (playerCar.nosLight) playerCar.nosLight.visible = true;
   scene.add(playerCar.root);
 
@@ -2034,28 +2023,26 @@ function animate(now) {
   state.smoothPitch += (exactPitch - state.smoothPitch) * suspDamp;
   state.smoothRoll += (targetRoll - state.smoothRoll) * suspDamp;
 
-  // Update spline-hugging night headlight slices along curved/banked tarmac ahead of car!
-  if (playerCar && playerCar.roadLightSlices) {
-    const showSlices = appPhase !== 'menu' && mode !== 'orbit' && appPhase !== 'orbit_preview' &&
-      (gameConfig.timeOfDay === 'night' || gameConfig.weather === 'fog' || gameConfig.weather === 'rain');
-    for (let i = 0; i < playerCar.roadLightSlices.length; i++) {
-      const sl = playerCar.roadLightSlices[i];
-      sl.mesh.visible = showSlices && sl.mesh.material.opacity > 0.005;
-      if (!sl.mesh.visible) continue;
-      // Blend from car's heading near bumper to curved road centerline further ahead
-      const sNear = track.findNearest(state.x + fdx * Math.min(sl.dist, 18), state.z + fdz * Math.min(sl.dist, 18), state.sampleIdx);
-      const stepIdx = (sNear.index + Math.max(0, Math.round((sl.dist - 14) / 24))) % track.count;
-      const rs = track.samples[stepIdx];
-      const latBlend = Math.max(0, 1 - sl.dist / 42);
-      const lat = (near.lateral || 0) * latBlend;
-      const px = rs.x + rs.rx * lat;
-      const pz = rs.z + rs.rz * lat;
-      const py = rs.y + lat * Math.tan(rs.banking || 0) + 0.16;
-      sl.mesh.position.set(px, py, pz);
-      sl.mesh.rotation.order = 'YXZ';
-      sl.mesh.rotation.set(-Math.asin(Math.max(-0.35, Math.min(0.35, rs.ty || 0))), Math.atan2(rs.tx, rs.tz), (rs.banking || 0) * 0.92);
-    }
-  }
+  // Update world-space shader headlight projection strictly forward from player's front bumper!
+  const hlOn = appPhase !== 'menu' && mode !== 'orbit' && appPhase !== 'orbit_preview';
+  const hlIntensity = !hlOn ? 0.0 :
+    gameConfig.timeOfDay === 'night' ? 0.92 :
+    gameConfig.weather === 'fog' ? 0.52 :
+    gameConfig.weather === 'rain' ? 0.34 : 0.0;
+  const cp = Math.cos(state.smoothPitch);
+  const sp = Math.sin(state.smoothPitch);
+  worldBundle.setHeadlight(
+    state.x + fdx * 2.28,
+    state.smoothY + 0.56,
+    state.z + fdz * 2.28,
+    fdx * cp,
+    -sp,
+    fdz * cp,
+    Math.cos(state.yaw),
+    0,
+    -Math.sin(state.yaw),
+    hlIntensity
+  );
 
   if (playerCar) {
     state.wheelSpin += (state.speed * frameDt) / (playerCar.tireRadius || 0.36);
