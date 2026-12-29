@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Apexia Grand Endurance 3D — Sirkuit infield ~33 km dengan target lap ~10 menit pada kecepatan puncak 350 km/jam." />
+  <title>Apexia Grand Endurance 3D — Circuit</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/controls/OrbitControls": "./vendor/three/OrbitControls.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="viewport" aria-label="Apexia 3D Racing Circuit"></canvas>
+    <canvas id="fallback-canvas" aria-label="Peta 2D Fallback Apexia Circuit"></canvas>
+
+    <div class="hud">
+      <!-- Top Bar -->
+      <div class="top-bar">
+        <div class="brand-card glass">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <div>
+            <h1 class="brand-title">Apexia Grand Endurance 3D</h1>
+            <div class="brand-sub" id="hud-meta">Memuat sirkuit...</div>
+          </div>
+        </div>
+
+        <nav class="controls-strip glass" aria-label="Kontrol Mode dan Kamera">
+          <button type="button" class="btn active" id="mode-drive">Drive</button>
+          <button type="button" class="btn" id="mode-auto">Autopilot</button>
+          <button type="button" class="btn btn-blue" id="mode-orbit">Orbit 3D</button>
+          <span class="divider" aria-hidden="true"></span>
+          <button type="button" class="btn active" id="cam-chase">Chase</button>
+          <button type="button" class="btn" id="cam-hood">Hood</button>
+          <button type="button" class="btn" id="cam-heli">Heli</button>
+          <span class="divider" aria-hidden="true"></span>
+          <button type="button" class="btn" id="btn-reset" title="Reset ke Start/Finish (R)">Reset</button>
+        </nav>
+      </div>
+
+      <!-- Toast Notification -->
+      <div id="toast" class="glass" role="status" aria-live="polite"></div>
+
+      <!-- Bottom Row -->
+      <div class="bottom-row">
+        <!-- Minimap -->
+        <div class="minimap-wrap glass interactive">
+          <div class="minimap-header">
+            <span id="hud-sector">S1 • Pit &amp; Arena</span>
+            <span id="hud-elev">12 m</span>
+          </div>
+          <canvas id="minimap" width="204" height="132" title="Klik lintasan untuk teleportasi"></canvas>
+          <div class="sector-pills" id="sector-pills" aria-label="Lompat ke sektor"></div>
+        </div>
+
+        <!-- Telemetry -->
+        <div class="telemetry-wrap glass">
+          <div class="tel-main">
+            <div class="speed-block">
+              <span id="hud-speed">0</span>
+              <span class="speed-unit">km/j</span>
+            </div>
+            <span id="hud-gear">G1</span>
+          </div>
+          <div class="rpm-bar" aria-hidden="true">
+            <div id="hud-speed-fill"></div>
+          </div>
+          <div class="tel-stats">
+            <div>
+              <div class="tel-label">Waktu</div>
+              <div class="tel-val" id="hud-time">00:00</div>
+            </div>
+            <div>
+              <div class="tel-label">Jarak</div>
+              <div class="tel-val" id="hud-dist">0.0 km</div>
+            </div>
+            <div>
+              <div class="tel-label">Lap</div>
+              <div class="tel-val" id="hud-lap">1</div>
+            </div>
+          </div>
+          <div id="hud-hint">WASD/Panah • Space rem • C kamera • R reset</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Touch Controls -->
+    <div class="touch-controls" aria-label="Kontrol Sentuh">
+      <div class="touch-group">
+        <button type="button" class="touch-btn" id="touch-left" aria-label="Belok kiri">◀</button>
+        <button type="button" class="touch-btn" id="touch-right" aria-label="Belok kanan">▶</button>
+      </div>
+      <div class="touch-group">
+        <button type="button" class="touch-btn touch-pedal" id="touch-brake" aria-label="Rem">REM</button>
+        <button type="button" class="touch-btn touch-pedal" id="touch-gas" aria-label="Gas">GAS</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
