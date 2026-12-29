@@ -12,46 +12,46 @@ export const ENGINE_PROFILES = {
     label: 'Twin-Turbo V8',
     w1: 'sawtooth', w2: 'square', w3: 'triangle',
     baseHz: 46, rpmSpan: 124, mul2: 0.502, mul3: 1.5,
-    g1: 0.50, g2: 0.24, g3: 0.30,
-    filterBase: 210, filterSpan: 980, filterQ: 3.1,
-    turboBase: 920, turboSpan: 1350, turboIdle: 0.018, nosPitch: 28,
-    volMul: 1.05,
+    g1: 0.50, g2: 0.16, g3: 0.34,
+    filterBase: 240, filterSpan: 980, filterQ: 2.8,
+    turboBase: 920, turboSpan: 1350, turboIdle: 0.012, nosPitch: 28,
+    volMul: 1.00,
   },
   rosso_veloce: {
     label: 'Flat-Plane V10',
     w1: 'sawtooth', w2: 'sawtooth', w3: 'triangle',
     baseHz: 70, rpmSpan: 186, mul2: 1.498, mul3: 2.0,
-    g1: 0.44, g2: 0.32, g3: 0.24,
-    filterBase: 360, filterSpan: 1480, filterQ: 2.4,
+    g1: 0.44, g2: 0.30, g3: 0.26,
+    filterBase: 360, filterSpan: 1420, filterQ: 2.3,
     turboBase: 1120, turboSpan: 1200, turboIdle: 0.010, nosPitch: 36,
-    volMul: 0.96,
+    volMul: 0.92,
   },
   apex_09: {
     label: 'High-Rev F1',
     w1: 'sawtooth', w2: 'sawtooth', w3: 'sine',
     baseHz: 112, rpmSpan: 292, mul2: 2.0, mul3: 3.01,
-    g1: 0.38, g2: 0.34, g3: 0.30,
-    filterBase: 520, filterSpan: 2250, filterQ: 3.8,
-    turboBase: 1460, turboSpan: 1700, turboIdle: 0.022, nosPitch: 52,
-    volMul: 0.88,
+    g1: 0.40, g2: 0.32, g3: 0.28,
+    filterBase: 500, filterSpan: 2100, filterQ: 3.2,
+    turboBase: 1460, turboSpan: 1650, turboIdle: 0.013, nosPitch: 52,
+    volMul: 0.82,
   },
   solaris_lmp: {
     label: 'Endurance V12 Hybrid',
     w1: 'sawtooth', w2: 'triangle', w3: 'sine',
     baseHz: 52, rpmSpan: 145, mul2: 1.25, mul3: 3.98,
-    g1: 0.48, g2: 0.32, g3: 0.22,
-    filterBase: 250, filterSpan: 1100, filterQ: 2.0,
-    turboBase: 760, turboSpan: 1650, turboIdle: 0.032, nosPitch: 24,
-    volMul: 1.02,
+    g1: 0.48, g2: 0.28, g3: 0.24,
+    filterBase: 280, filterSpan: 1100, filterQ: 2.0,
+    turboBase: 760, turboSpan: 1600, turboIdle: 0.016, nosPitch: 24,
+    volMul: 0.98,
   },
   aerovolt_4wd: {
     label: 'Electric Hyper-Turbine',
     w1: 'triangle', w2: 'sine', w3: 'sine',
     baseHz: 138, rpmSpan: 340, mul2: 1.5, mul3: 2.5,
-    g1: 0.40, g2: 0.34, g3: 0.30,
-    filterBase: 640, filterSpan: 2450, filterQ: 1.8,
-    turboBase: 1820, turboSpan: 2100, turboIdle: 0.048, nosPitch: 68,
-    volMul: 0.84,
+    g1: 0.42, g2: 0.30, g3: 0.28,
+    filterBase: 600, filterSpan: 2250, filterQ: 1.8,
+    turboBase: 1820, turboSpan: 2000, turboIdle: 0.020, nosPitch: 68,
+    volMul: 0.80,
   },
 };
 
@@ -114,11 +114,19 @@ export function createSoundEngine() {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       ctx = new AC();
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 12;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.01;
+      comp.release.value = 0.14;
+
       master = ctx.createGain();
-      master.gain.value = muted ? 0 : 0.36;
+      master.gain.value = muted ? 0 : 0.40;
+      comp.connect(master);
       master.connect(ctx.destination);
 
-      // 3-oscillator harmonic engine synth customized per car
+      // 3-oscillator harmonic engine synth customized per car (normalized through comp!)
       engineFilter = ctx.createBiquadFilter();
       engineFilter.type = 'lowpass';
       engineFilter.frequency.value = activeProfile.filterBase;
@@ -141,7 +149,7 @@ export function createSoundEngine() {
       engineG2.connect(engineFilter);
       engineG3.connect(engineFilter);
       engineFilter.connect(engineGain);
-      engineGain.connect(master);
+      engineGain.connect(comp);
 
       engineOsc1.frequency.value = activeProfile.baseHz;
       engineOsc2.frequency.value = activeProfile.baseHz * activeProfile.mul2;
@@ -159,12 +167,12 @@ export function createSoundEngine() {
       nosFilter = ctx.createBiquadFilter();
       nosFilter.type = 'bandpass';
       nosFilter.frequency.value = 780;
-      nosFilter.Q.value = 0.8;
+      nosFilter.Q.value = 1.1;
       nosNoiseGain = ctx.createGain();
       nosNoiseGain.gain.value = 0;
       nosSrc.connect(nosFilter);
       nosFilter.connect(nosNoiseGain);
-      nosNoiseGain.connect(master);
+      nosNoiseGain.connect(comp);
       nosSrc.start();
 
       // Turbo / Hybrid / EV spool whistle
@@ -174,7 +182,7 @@ export function createSoundEngine() {
       turboGain = ctx.createGain();
       turboGain.gain.value = 0;
       turboOsc.connect(turboGain);
-      turboGain.connect(master);
+      turboGain.connect(comp);
       turboOsc.start();
 
       // Tire screech
@@ -189,7 +197,7 @@ export function createSoundEngine() {
       skidGain.gain.value = 0;
       skidSrc.connect(skidFilter);
       skidFilter.connect(skidGain);
-      skidGain.connect(master);
+      skidGain.connect(comp);
       skidSrc.start();
 
       unlocked = true;
@@ -202,7 +210,7 @@ export function createSoundEngine() {
   function setMuted(next) {
     muted = Boolean(next);
     if (master && ctx) {
-      master.gain.setTargetAtTime(muted ? 0 : 0.36, ctx.currentTime, 0.04);
+      master.gain.setTargetAtTime(muted ? 0 : 0.40, ctx.currentTime, 0.04);
     }
   }
 
@@ -239,23 +247,23 @@ export function createSoundEngine() {
     engineOsc1.frequency.setTargetAtTime(baseFreq, now, 0.04);
     engineOsc2.frequency.setTargetAtTime(baseFreq * p.mul2, now, 0.04);
     engineOsc3.frequency.setTargetAtTime(baseFreq * p.mul3, now, 0.04);
-    engineFilter.frequency.setTargetAtTime(p.filterBase + rpm * p.filterSpan + (nosActive ? 550 : 0), now, 0.05);
-    const engVol = (0.085 + (throttle ? 0.09 : 0.025) + rpm * 0.065) * p.volMul;
+    engineFilter.frequency.setTargetAtTime(p.filterBase + rpm * p.filterSpan + (nosActive ? 500 : 0), now, 0.05);
+    const engVol = (0.12 + (throttle ? 0.11 : 0.03) + rpm * 0.07) * p.volMul;
     engineGain.gain.setTargetAtTime(engVol, now, 0.05);
 
-    // NOS turbo roar + per-car turbine/hybrid/EV whine
-    nosNoiseGain.gain.setTargetAtTime(nosActive ? 0.28 : 0, now, 0.06);
-    nosFilter.frequency.setTargetAtTime(nosActive ? 680 + (kmh / 450) * 900 : 400, now, 0.08);
+    // Balanced NOS jet rush & turbo whistle blended smoothly alongside engine volume (never overpowering!)
+    nosNoiseGain.gain.setTargetAtTime(nosActive ? 0.085 : 0, now, 0.06);
+    nosFilter.frequency.setTargetAtTime(nosActive ? 680 + (kmh / 450) * 850 : 400, now, 0.08);
     const speedRatio = Math.min(1, kmh / 450);
     turboGain.gain.setTargetAtTime(
-      nosActive ? Math.max(0.055, p.turboIdle * 1.4) : (kmh > 60 ? p.turboIdle * speedRatio : 0),
+      nosActive ? 0.026 : (kmh > 60 ? p.turboIdle * speedRatio : 0),
       now,
       0.08
     );
-    turboOsc.frequency.setTargetAtTime(p.turboBase + speedRatio * p.turboSpan + (nosActive ? 450 : 0), now, 0.08);
+    turboOsc.frequency.setTargetAtTime(p.turboBase + speedRatio * p.turboSpan + (nosActive ? 420 : 0), now, 0.08);
 
     // Tire screech
-    skidGain.gain.setTargetAtTime(Math.min(0.11, slip * 0.095), now, 0.05);
+    skidGain.gain.setTargetAtTime(Math.min(0.09, slip * 0.08), now, 0.05);
   }
 
   function playBeep(freq = 520, duration = 0.14, gainVal = 0.22) {

@@ -19,7 +19,7 @@ import { buildCircuitWorld } from './sceneBuilder.js?v=21';
 import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=21';
 import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=21';
 import { createAiController, DIFFICULTY_CFG } from './aiRacers.js';
-import { createSoundEngine } from './audio.js?v=21';
+import { createSoundEngine } from './audio.js?v=22';
 import { createParticleSystem } from './particles.js?v=20';
 import { createPostFX } from './postfx.js?v=20';
 import { createMultiplayerManager, normalizeRoomCode } from './netMultiplayer.js';
