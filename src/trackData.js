@@ -380,6 +380,27 @@ export function buildTrackData(samplesPerSeg = 32) {
     };
   }
 
+  // Helper: squared distance from (x, z) to line segment [idx, idx+1]
+  function segDistSq(idx, x, z) {
+    const s = samples[idx];
+    const next = samples[(idx + 1) % M];
+    const segX = next.x - s.x;
+    const segZ = next.z - s.z;
+    const lenSq = segX * segX + segZ * segZ || 1;
+    const t = Math.max(0, Math.min(1, ((x - s.x) * segX + (z - s.z) * segZ) / lenSq));
+    const dx = x - (s.x + segX * t);
+    const dz = z - (s.z + segZ * t);
+    return dx * dx + dz * dz;
+  }
+
+  // Always pick the exact closest SEGMENT (prev or next around vertex) — ZERO stair-step clamping!
+  function projectBestAround(vertexIdx, x, z) {
+    const prevIdx = (vertexIdx - 1 + M) % M;
+    const dPrev = segDistSq(prevIdx, x, z);
+    const dCurr = segDistSq(vertexIdx, x, z);
+    return computeProjection(dPrev < dCurr ? prevIdx : vertexIdx, x, z);
+  }
+
   function findNearest(x, z, hintIndex = -1, searchRadius = 24) {
     let bestIdx = 0;
     let bestDistSq = Infinity;
@@ -387,8 +408,7 @@ export function buildTrackData(samplesPerSeg = 32) {
     if (hintIndex >= 0) {
       for (let k = -searchRadius; k <= searchRadius; k++) {
         const idx = (hintIndex + k + M) % M;
-        const s = samples[idx];
-        const d2 = (x - s.x) ** 2 + (z - s.z) ** 2;
+        const d2 = segDistSq(idx, x, z);
         if (d2 < bestDistSq) { bestDistSq = d2; bestIdx = idx; }
       }
       if (bestDistSq < 120 * 120) return computeProjection(bestIdx, x, z);
@@ -420,7 +440,7 @@ export function buildTrackData(samplesPerSeg = 32) {
         if (d2 < bestDistSq) { bestDistSq = d2; bestIdx = i; }
       }
     }
-    return computeProjection(bestIdx, x, z);
+    return projectBestAround(bestIdx, x, z);
   }
 
   function sampleAtTime(timeSec) {

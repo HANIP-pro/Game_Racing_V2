@@ -1210,12 +1210,12 @@ function animate(now) {
   // Smooth NOS intensity blend for shader, bloom & FOV
   state.nosAmount += ((state.nosActive ? 1 : 0) - state.nosAmount) * (1 - Math.exp(-9 * frameDt));
 
-  // Update player car pose & wheel rig
+  // Glue car cleanly to exact continuous road segment (zero stair-step lag or bounce!)
   const speedNorm = Math.min(1, Math.abs(state.speed) / MAX_SPEED_MS);
   const targetPitch = -Math.asin(Math.max(-0.35, Math.min(0.35, near.ty || 0)));
   const targetRoll = (near.banking || 0) * 0.7;
-  const suspDamp = 1 - Math.exp(-18 * frameDt);
-  state.smoothY += (state.y - state.smoothY) * suspDamp;
+  const suspDamp = 1 - Math.exp(-14 * frameDt);
+  state.smoothY = state.y; // exact surface match now that segment projection is continuous!
   state.smoothPitch += (targetPitch - state.smoothPitch) * suspDamp;
   state.smoothRoll += (targetRoll - state.smoothRoll) * suspDamp;
 
@@ -1265,17 +1265,19 @@ function animate(now) {
     if (camMode === 'chase') {
       const isPortrait = window.innerHeight > window.innerWidth;
       const dist = (isPortrait ? 13.0 : 10.2) + speedNorm * 2.2 + state.nosAmount * 1.4;
-      const camH = (isPortrait ? 5.0 : 4.0) + speedNorm * 0.35 - (near.ty || 0) * 5.2;
+      const pitchSlope = Math.sin(-state.smoothPitch);
+      const camH = (isPortrait ? 5.0 : 4.0) + speedNorm * 0.35 - pitchSlope * 5.2;
       carTargetPos.set(state.x - fwdX * dist + sx, state.smoothY + camH + sy, state.z - fwdZ * dist);
-      carLookTarget.set(state.x + fwdX * 18, state.smoothY + (isPortrait ? 1.0 : 1.5) + (near.ty || 0) * 14, state.z + fwdZ * 18);
+      carLookTarget.set(state.x + fwdX * 18, state.smoothY + (isPortrait ? 1.0 : 1.5) + pitchSlope * 14, state.z + fwdZ * 18);
       camera.fov = THREE.MathUtils.lerp(
         camera.fov,
         (isPortrait ? 66 : 60) + speedNorm * 13 + state.nosAmount * 12,
         1 - Math.exp(-7 * frameDt)
       );
     } else if (camMode === 'hood') {
+      const pitchSlope = Math.sin(-state.smoothPitch);
       carTargetPos.set(state.x + fwdX * 0.65, state.smoothY + 1.56, state.z + fwdZ * 0.65);
-      carLookTarget.set(state.x + fwdX * 42, state.smoothY + 1.35 + (near.ty || 0) * 28, state.z + fwdZ * 42);
+      carLookTarget.set(state.x + fwdX * 42, state.smoothY + 1.35 + pitchSlope * 32, state.z + fwdZ * 42);
       camera.fov = THREE.MathUtils.lerp(
         camera.fov,
         68 + speedNorm * 12 + state.nosAmount * 10,
@@ -1330,6 +1332,11 @@ window.__CIRCUIT__ = {
     nosPct: Math.round(state.nos),
     nosActive: state.nosActive,
     speedKmh: Math.round(Math.abs(state.speed) * 3.6),
+    carY: Number(state.smoothY.toFixed(3)),
+    camY: Number(camera.position.y.toFixed(3)),
+    pitch: Number(state.smoothPitch.toFixed(4)),
+    segIdx: lastNear.index,
+    segT: Number((lastNear.t || 0).toFixed(3)),
     sector: track.sectors[state.lastSector].code,
     totalKm: Number(track.totalKm.toFixed(2)),
     mode,
