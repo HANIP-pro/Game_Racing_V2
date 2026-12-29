@@ -323,12 +323,37 @@ function createClothMaterial(map, timeUniform, tint = 0xffffff, windAmp = 0.45) 
   });
 }
 
-function createFlagTexture(c1, c2) {
+function createFlagTexture(variant = 'rainbow') {
   const c = document.createElement('canvas');
   c.width = 128; c.height = 64;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = c1; ctx.fillRect(0, 0, 128, 32);
-  ctx.fillStyle = c2; ctx.fillRect(0, 32, 128, 32);
+  if (variant === 'rainbow') {
+    // Festive diagonal motorsport stripes (cyan / magenta / lime / amber — zero national flag resemblance!)
+    const cols = ['#00e0ff', '#ec4899', '#84cc16', '#f59e0b', '#8b5cf6'];
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 128, 64);
+    const sw = 30;
+    for (let i = -2; i < 7; i++) {
+      ctx.fillStyle = cols[((i % cols.length) + cols.length) % cols.length];
+      ctx.beginPath();
+      ctx.moveTo(i * sw, 64);
+      ctx.lineTo(i * sw + sw, 64);
+      ctx.lineTo(i * sw + sw + 28, 0);
+      ctx.lineTo(i * sw + 28, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
+    // Vibrant neon-accent racing checkered pennant
+    const cols = ['#a855f7', '#14b8a6', '#facc15', '#38bdf8'];
+    for (let y = 0; y < 64; y += 16) {
+      for (let x = 0; x < 128; x += 16) {
+        const alt = ((x / 16 + y / 16) % 2) === 0;
+        ctx.fillStyle = alt ? '#0f172a' : cols[((x / 16) + (y / 16) * 2) % cols.length];
+        ctx.fillRect(x, y, 16, 16);
+      }
+    }
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -1493,9 +1518,9 @@ export function buildCircuitWorld(scene, renderer, track) {
     world.add(buildLighthouse(track.samples[track.landmarks[6].sampleIndex]));
   }
 
-  // 13. Animated Waving Racing Flags & Emissive Sponsor Banners (Cloth Shader!)
-  const flagTexA = createFlagTexture('#ef4444', '#f8fafc');
-  const flagTexB = createFlagTexture('#3b82f6', '#fbbf24');
+  // 13. Animated Colorful Racing Flags (diagonal rainbow & neon checkered — zero national flags!)
+  const flagTexA = createFlagTexture('rainbow');
+  const flagTexB = createFlagTexture('checker');
   const flagMatA = createClothMaterial(flagTexA, timeUniform, 0xffffff, 0.55);
   const flagMatB = createClothMaterial(flagTexB, timeUniform, 0xffffff, 0.55);
   const flagPoleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.3 });

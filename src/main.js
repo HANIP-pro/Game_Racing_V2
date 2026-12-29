@@ -15,11 +15,11 @@ import {
   BARRIER_OFFSET,
   MAX_SPEED_MS,
 } from './trackData.js?v=20';
-import { buildCircuitWorld } from './sceneBuilder.js?v=20';
-import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=20';
-import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=20';
+import { buildCircuitWorld } from './sceneBuilder.js?v=21';
+import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=21';
+import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=21';
 import { createAiController, DIFFICULTY_CFG } from './aiRacers.js';
-import { createSoundEngine } from './audio.js';
+import { createSoundEngine } from './audio.js?v=21';
 import { createParticleSystem } from './particles.js?v=20';
 import { createPostFX } from './postfx.js?v=20';
 import { createMultiplayerManager, normalizeRoomCode } from './netMultiplayer.js';
@@ -665,6 +665,7 @@ function setupGridModels() {
 
 function selectPlayerCar(id) {
   gameConfig.carId = id;
+  sound.setCarProfile(id);
   saveSettings();
   updateMenuCarUI();
   setupGridModels();
@@ -2290,6 +2291,8 @@ function animate(now) {
     nosActive: state.nosActive,
     slip: slipVal,
     throttle: throttleOn,
+    carId: gameConfig.carId,
+    rpm: state.rpm,
   });
 
   if (appPhase === 'menu') {
@@ -2453,6 +2456,7 @@ applyGraphics(gameConfig.graphics);
 applyEnvironment(gameConfig.timeOfDay, gameConfig.weather);
 applyTransmission(gameConfig.transmission);
 applyMinimapMode(minimapMode);
+sound.setCarProfile(gameConfig.carId);
 syncFullscreenLabels();
 placePlayerAtStart();
 initCatalogsAndCars();
