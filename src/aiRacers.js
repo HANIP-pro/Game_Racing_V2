@@ -141,8 +141,20 @@ export function createAiController(track) {
       }
       r.laneCurrent += (r.laneTarget - r.laneCurrent) * Math.min(1, dt * (blockedAhead ? 3.2 : 1.7));
 
-      // Look ahead on the spline for smooth high-speed pursuit steering
-      const lookSamples = Math.max(5, Math.min(14, Math.round(4 + r.speed * 0.095)));
+      // Adaptive lookahead: shorter on tight corners so AI follows tarmac curve instead of cutting dirt chord!
+      const curSample = track.samples[r.sampleIdx];
+      const aheadSample = track.samples[(r.sampleIdx + 6) % M];
+      const cornerTight = Math.max(curSample.curvAbs, aheadSample.curvAbs);
+      const lookSamples = cornerTight > 0.0022
+        ? Math.max(3, Math.min(6, Math.round(3 + r.speed * 0.025)))
+        : Math.max(5, Math.min(12, Math.round(4 + r.speed * 0.08)));
+
+      // Strictly keep target lane inside asphalt tarmac (never on gravel/dirt shoulder!)
+      const safeAsphalt = ROAD_WIDTH * 0.5 - 3.2;
+      r.laneTarget = Math.max(-safeAsphalt, Math.min(safeAsphalt, r.laneTarget));
+      const curOffRoad = Math.abs(r.laneCurrent) > ROAD_WIDTH * 0.5 - 2.0;
+      r.laneCurrent += (r.laneTarget - r.laneCurrent) * Math.min(1, dt * (curOffRoad ? 6.0 : blockedAhead ? 3.4 : 2.1));
+
       const tgtIdx = (r.sampleIdx + lookSamples) % M;
       const tgt = track.samples[tgtIdx];
       const tx = tgt.x + tgt.rx * r.laneCurrent;
@@ -150,14 +162,12 @@ export function createAiController(track) {
 
       const desiredYaw = Math.atan2(tx - r.x, tz - r.z);
       const yawErr = Math.atan2(Math.sin(desiredYaw - r.yaw), Math.cos(desiredYaw - r.yaw));
-      const maxTurn = Math.max(1.8, Math.min(3.4, 3.0 - (r.speed / 140) * 0.75));
-      const steerCmd = Math.max(-1, Math.min(1, yawErr * 2.8));
-      r.steer += (steerCmd * 0.5 - r.steer) * Math.min(1, dt * 11);
-      r.yaw += Math.max(-maxTurn * dt, Math.min(maxTurn * dt, yawErr * 5.8 * dt));
+      const maxTurn = Math.max(2.2, Math.min(4.2, 3.8 - (r.speed / 160) * 0.65));
+      const steerCmd = Math.max(-1, Math.min(1, yawErr * 3.0));
+      r.steer += (steerCmd * 0.5 - r.steer) * Math.min(1, dt * 12);
+      r.yaw += Math.max(-maxTurn * dt, Math.min(maxTurn * dt, yawErr * 6.8 * dt));
 
       // Compute aggressive target speed with cornering grip multiplier + anti-stall floor
-      const curSample = track.samples[r.sampleIdx];
-      const aheadSample = track.samples[(r.sampleIdx + 6) % M];
       const baseCorner = Math.max(curSample.speedMs, aheadSample.speedMs * 0.96) * cfg.cornerMul;
       let targetSpeed = Math.max(26, baseCorner) * cfg.basePace * r.personality;
 
@@ -206,19 +216,33 @@ export function createAiController(track) {
       r.x += Math.sin(r.yaw) * r.speed * dt;
       r.z += Math.cos(r.yaw) * r.speed * dt;
 
-      // Project cleanly onto road corridor WITH wall-slide tangent recovery (fixes AI wall-sticking!)
+      // Active Asphalt-Edge & Wall-Slide Recovery (AI NEVER stays stuck on dirt/shoulder!)
       const near = track.findNearest(r.x, r.z, r.sampleIdx);
-      const maxLat = BARRIER_OFFSET - 2.2;
-      if (near.absDist > maxLat) {
+      const tarmacEdge = ROAD_WIDTH * 0.5 - 1.2;
+      if (near.absDist > tarmacEdge) {
         const sign = near.lateral >= 0 ? 1 : -1;
-        r.x = near.px + near.rx * (maxLat - 0.3) * sign;
-        r.z = near.pz + near.rz * (maxLat - 0.3) * sign;
-        // Re-align heading along the road tangent so AI never wedges sideways!
+        // Actively steer and pull AI cleanly back onto the fast asphalt tarmac!
+        const excess = near.absDist - tarmacEdge;
+        const pull = Math.min(excess + 0.25, (10.0 + excess * 4.5) * dt);
+        r.x -= near.rx * sign * pull;
+        r.z -= near.rz * sign * pull;
+
+        // Aim target lane back toward clean inner asphalt
+        r.laneTarget = -sign * 2.0;
+        r.laneTimer = 1.2;
+
+        // Smoothly re-align heading back onto the road tangent
         const roadYaw = Math.atan2(near.tx, near.tz);
         const yawDiff = Math.atan2(Math.sin(roadYaw - r.yaw), Math.cos(roadYaw - r.yaw));
-        r.yaw += yawDiff * Math.min(1, dt * 14.0);
-        r.laneTarget = -sign * 2.5;
-        r.speed = Math.max(24, r.speed * Math.max(0.92, 1 - 0.35 * dt));
+        r.yaw += yawDiff * Math.min(1, dt * 12.0);
+      }
+
+      const maxLat = ROAD_WIDTH * 0.5 + 1.0; // hard cap so AI never lingers deep in gravel/grass
+      if (near.absDist > maxLat) {
+        const sign = near.lateral >= 0 ? 1 : -1;
+        r.x = near.px + near.rx * (maxLat - 0.35) * sign;
+        r.z = near.pz + near.rz * (maxLat - 0.35) * sign;
+        r.speed = Math.max(26, r.speed * Math.max(0.95, 1 - 0.2 * dt));
       }
       r.sampleIdx = near.index;
       r.y = near.py;

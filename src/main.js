@@ -301,8 +301,27 @@ const gameConfig = {
   difficulty: 'pro',       // 'easy' | 'pro' | 'extreme'
   timeOfDay: 'sunset',     // 'morning' | 'noon' | 'sunset' | 'night'
   weather: 'clear',        // 'clear' | 'rain' | 'snow' | 'fog'
+  weatherMode: 'manual',   // 'manual' | 'dynamic' (menu-only toggle!)
   graphics: localStorage.getItem('apexia_gfx') || 'med', // 'low' | 'med' | 'high'
 };
+
+function resolveRegionWeather(near) {
+  if (!near) return 'clear';
+  const idx = near.index || 0;
+  const biome = near.biome || track.sectors[near.sector]?.biome || 'coast';
+  // Start area approaching forest -> Clear
+  if (idx < 64) return 'clear';
+  // Mountain region -> Snow
+  if (biome === 'mountain') return 'snow';
+  // Beach / Coast region -> Clear
+  if (biome === 'coast') return 'clear';
+  // Forest entry -> Fog, deeper forest -> Rain
+  const s1Entry = idx >= 64 && idx < 155;
+  const s3Start = track.sectors[2]?.i0 || 704;
+  const s3Entry = idx >= s3Start && idx < s3Start + 92;
+  if (s1Entry || s3Entry) return 'fog';
+  return 'rain';
+}
 
 let usePostFX = true;
 let minimapTick = 0;
@@ -401,12 +420,18 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
   }
 
   btnTime.textContent = TIME_LABELS[gameConfig.timeOfDay];
-  btnWeather.textContent = WEATHER_LABELS[gameConfig.weather];
+  const isDyn = gameConfig.weatherMode === 'dynamic';
+  btnWeather.textContent = isDyn ? `Auto: ${WEATHER_LABELS[gameConfig.weather]}` : WEATHER_LABELS[gameConfig.weather];
+  btnWeather.classList.toggle('locked', isDyn);
+  btnWeather.title = isDyn
+    ? 'Cuaca Dinamis per wilayah (terkunci saat balapan — ubah di Menu Utama)'
+    : 'Ganti cuaca: Cerah / Hujan / Salju / Kabut';
   document.querySelectorAll('#time-pills .pill').forEach((p) => {
     p.classList.toggle('active', p.dataset.time === gameConfig.timeOfDay);
   });
   document.querySelectorAll('#weather-pills .pill').forEach((p) => {
-    p.classList.toggle('active', p.dataset.weather === gameConfig.weather);
+    const activeVal = isDyn ? 'dynamic' : gameConfig.weather;
+    p.classList.toggle('active', p.dataset.weather === activeVal);
   });
 }
 
@@ -866,6 +891,7 @@ function openOrbitPreview() {
       if (payload.settings) {
         gameConfig.raceMode = payload.settings.raceMode || 'sprint';
         gameConfig.difficulty = payload.settings.difficulty || 'pro';
+        if (payload.settings.weatherMode) gameConfig.weatherMode = payload.settings.weatherMode;
         applyEnvironment(payload.settings.timeOfDay || 'sunset', payload.settings.weather || 'clear');
       }
       beginRaceInternal({ isMultiplayer: true, mpPayload: payload });
@@ -1000,6 +1026,7 @@ function openOrbitPreview() {
         difficulty: gameConfig.difficulty,
         timeOfDay: gameConfig.timeOfDay,
         weather: gameConfig.weather,
+        weatherMode: gameConfig.weatherMode,
       },
       fillAi: mpFillAiChk.checked,
     }).catch(() => {});
@@ -1038,6 +1065,7 @@ function openOrbitPreview() {
         difficulty: gameConfig.difficulty,
         timeOfDay: gameConfig.timeOfDay,
         weather: gameConfig.weather,
+        weatherMode: gameConfig.weatherMode,
       },
       fillAi: mpFillAiChk.checked,
       players,
@@ -1368,7 +1396,15 @@ document.querySelectorAll('#time-pills .pill').forEach((p) => {
 document.querySelectorAll('#weather-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
-    applyEnvironment(gameConfig.timeOfDay, p.dataset.weather);
+    const val = p.dataset.weather;
+    if (val === 'dynamic') {
+      gameConfig.weatherMode = 'dynamic';
+      applyEnvironment(gameConfig.timeOfDay, resolveRegionWeather(lastNear));
+      showToast('Cuaca Dinamis aktif: Cerah → Kabut → Hujan → Salju → Pantai Cerah');
+    } else {
+      gameConfig.weatherMode = 'manual';
+      applyEnvironment(gameConfig.timeOfDay, val);
+    }
   });
 });
 
@@ -1399,6 +1435,10 @@ btnTime.addEventListener('click', () => {
   showToast(`Waktu: ${TIME_LABELS[next]}`);
 });
 btnWeather.addEventListener('click', () => {
+  if (gameConfig.weatherMode === 'dynamic') {
+    showToast('Cuaca Dinamis terkunci — ubah dari Menu Utama');
+    return;
+  }
   const next = WEATHER_ORDER[(WEATHER_ORDER.indexOf(gameConfig.weather) + 1) % WEATHER_ORDER.length];
   applyEnvironment(gameConfig.timeOfDay, next);
   showToast(`Cuaca: ${WEATHER_LABELS[next]}`);
@@ -1605,6 +1645,17 @@ function stepDrive(dt) {
 
   // Bulletproof monotonic checkpoint lap & progress tracking (zero reverse-finish exploit!)
   const T = track.totalMeters;
+  if (state.lastTrackDist > 0 || near.sector !== state.lastSector) {
+    // Dynamic Biome Weather automatic transitions (only when Dinamis mode selected in menu!)
+    if (gameConfig.weatherMode === 'dynamic') {
+      const regionW = resolveRegionWeather(near);
+      if (regionW !== gameConfig.weather) {
+        applyEnvironment(gameConfig.timeOfDay, regionW);
+        const bName = BIOME_LABELS[near.biome] || track.sectors[near.sector].name;
+        showToast(`${bName} • Cuaca: ${WEATHER_LABELS[regionW]}`);
+      }
+    }
+  }
   if (state.checkpoint === 0 && near.trackDist >= T * 0.25 && near.trackDist < T * 0.55) {
     state.checkpoint = 1;
   } else if (state.checkpoint === 1 && near.trackDist >= T * 0.50 && near.trackDist < T * 0.80) {
@@ -2079,6 +2130,7 @@ window.__CIRCUIT__ = {
     wrongWay: !wrongWayEl.classList.contains('hidden'),
     timeOfDay: gameConfig.timeOfDay,
     weather: gameConfig.weather,
+    weatherMode: gameConfig.weatherMode,
     difficulty: gameConfig.difficulty,
     aiCount: aiCtrl.racers.length,
     nosPct: Math.round(state.nos),

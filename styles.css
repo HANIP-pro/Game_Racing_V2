@@ -323,19 +323,84 @@ body {
   background: rgba(255, 255, 255, 0.14);
 }
 
-/* Telemetry + NOS */
+/* Compact Floating Race Stats Strip (Waktu / Jarak / Lap — tucked beside minimap!) */
+.race-stats-strip {
+  position: absolute;
+  bottom: 14px;
+  left: 244px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 15px;
+  border-radius: 12px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.rs-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.rs-item .tel-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.rs-item .tel-val {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.rs-div {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Frameless Floating Telemetry + NOS (NO Box!) */
 .telemetry-wrap {
-  padding: 10px 14px;
-  min-width: 266px;
+  padding: 4px 6px;
+  min-width: 224px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .telemetry-wrap.nos-firing {
-  border-color: rgba(0, 224, 255, 0.85);
-  box-shadow: 0 0 28px rgba(0, 224, 255, 0.32);
+  border: none;
+  box-shadow: none;
+}
+
+.telemetry-wrap.nos-firing .speed-gauge {
+  filter: drop-shadow(0 0 18px rgba(0, 224, 255, 0.65));
+}
+
+.telemetry-wrap .nos-row,
+.telemetry-wrap #hud-hint {
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+
+.telemetry-wrap .speed-gauge {
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.78));
+}
+
+.telemetry-wrap .gauge-readout {
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+
+.btn.locked {
+  opacity: 0.58;
+  cursor: not-allowed;
+  border-style: dashed;
+  border-color: rgba(148, 163, 184, 0.45);
 }
 
 /* Analog/Digital Speedometer Gauge */
@@ -1134,6 +1199,10 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.pill-group.five-col {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .setup-panel {
   gap: 7px;
   padding: 10px 12px;
@@ -1590,9 +1659,31 @@ kbd {
     top: 108px;
     right: 8px;
     left: auto;
-    min-width: 152px;
-    padding: 5px 8px;
+    min-width: 146px;
+    padding: 0;
+    gap: 2px;
+  }
+
+  .race-stats-strip {
+    top: 254px;
+    bottom: auto;
+    left: 8px;
+    right: auto;
+    gap: 8px;
+    padding: 4px 10px;
+    border-radius: 10px;
+  }
+
+  .rs-item {
     gap: 3px;
+  }
+
+  .rs-item .tel-label {
+    font-size: 9px;
+  }
+
+  .rs-item .tel-val {
+    font-size: 11px;
   }
 
   .speed-gauge {
@@ -1601,15 +1692,16 @@ kbd {
   }
 
   .gauge-readout {
-    bottom: 6px;
+    top: 28px;
+    bottom: auto;
   }
 
   .gauge-readout #hud-speed {
-    font-size: 19px;
+    font-size: 18px;
   }
 
   #hud-speed {
-    font-size: 19px;
+    font-size: 18px;
   }
 
   #hud-hint {

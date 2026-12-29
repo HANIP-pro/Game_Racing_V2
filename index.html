@@ -76,6 +76,15 @@
         <div id="countdown-text">3</div>
       </div>
 
+      <!-- Compact Time / Distance / Lap Strip (top center, clear of gauge!) -->
+      <div class="race-stats-strip glass" id="race-stats-strip">
+        <div class="rs-item"><span class="tel-label">WAKTU</span><span class="tel-val" id="hud-time">00:00</span></div>
+        <span class="rs-div" aria-hidden="true"></span>
+        <div class="rs-item"><span class="tel-label">JARAK</span><span class="tel-val" id="hud-dist">0.0 km</span></div>
+        <span class="rs-div" aria-hidden="true"></span>
+        <div class="rs-item"><span class="tel-label">LAP</span><span class="tel-val" id="hud-lap">1/1</span></div>
+      </div>
+
       <!-- Bottom Row -->
       <div class="bottom-row">
         <div class="minimap-wrap glass interactive">
@@ -87,7 +96,8 @@
           <div class="sector-pills" id="sector-pills" aria-label="Lompat ke sektor"></div>
         </div>
 
-        <div class="telemetry-wrap glass" id="telemetry-panel">
+        <!-- Frameless Floating Speedometer Gauge + NOS Bar (NO Box!) -->
+        <div class="telemetry-wrap frameless" id="telemetry-panel">
           <div class="gauge-box">
             <svg class="speed-gauge" viewBox="0 0 200 132" aria-label="Speedometer gauge">
               <defs>
@@ -99,7 +109,7 @@
                 </linearGradient>
               </defs>
               <!-- Background track arc (240° sweep) -->
-              <path class="gauge-track" d="M 32 114 A 72 72 0 1 1 168 114" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="11" stroke-linecap="round" />
+              <path class="gauge-track" d="M 32 114 A 72 72 0 1 1 168 114" fill="none" stroke="rgba(15,23,42,0.55)" stroke-width="12" stroke-linecap="round" />
               <!-- Dynamic active arc -->
               <path id="gauge-arc" d="M 32 114 A 72 72 0 1 1 168 114" fill="none" stroke="url(#gaugeGrad)" stroke-width="11" stroke-linecap="round" stroke-dasharray="284" stroke-dashoffset="284" />
               <!-- Tick labels -->
@@ -124,7 +134,7 @@
               </div>
             </div>
           </div>
-          <div class="rpm-bar" aria-hidden="true">
+          <div class="rpm-bar hidden" aria-hidden="true">
             <div id="hud-speed-fill"></div>
           </div>
           <!-- NOS / Turbo Meter -->
@@ -137,21 +147,7 @@
               <div id="hud-nos-fill"></div>
             </div>
           </div>
-          <div class="tel-stats">
-            <div>
-              <div class="tel-label">Waktu</div>
-              <div class="tel-val" id="hud-time">00:00</div>
-            </div>
-            <div>
-              <div class="tel-label">Jarak</div>
-              <div class="tel-val" id="hud-dist">0.0 km</div>
-            </div>
-            <div>
-              <div class="tel-label">Lap</div>
-              <div class="tel-val" id="hud-lap">1/1</div>
-            </div>
-          </div>
-          <div id="hud-hint">WASD/Panah • SHIFT NOS • Q/E Gigi (Manual) • Space rem • ESC menu</div>
+          <div id="hud-hint">WASD/Panah • SHIFT NOS • Q/E Gigi • ESC menu</div>
         </div>
       </div>
     </div>
@@ -230,7 +226,8 @@
             </div>
             <div class="setup-group">
               <span class="panel-label">CUACA &amp; GRAFIS</span>
-              <div class="pill-group four-col" id="weather-pills">
+              <div class="pill-group five-col" id="weather-pills">
+                <button type="button" class="pill" data-weather="dynamic" title="Cuaca berubah otomatis per wilayah (terkunci saat balapan)">Dinamis</button>
                 <button type="button" class="pill active" data-weather="clear">Cerah</button>
                 <button type="button" class="pill" data-weather="rain">Hujan</button>
                 <button type="button" class="pill" data-weather="snow">Salju</button>
