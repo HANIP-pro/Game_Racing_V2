@@ -14,10 +14,10 @@ import {
   ROAD_WIDTH,
   BARRIER_OFFSET,
   MAX_SPEED_MS,
-} from './trackData.js';
-import { buildCircuitWorld } from './sceneBuilder.js';
-import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js';
-import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js';
+} from './trackData.js?v=16';
+import { buildCircuitWorld } from './sceneBuilder.js?v=16';
+import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=16';
+import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=16';
 import { createAiController, DIFFICULTY_CFG } from './aiRacers.js';
 import { createSoundEngine } from './audio.js';
 import { createParticleSystem } from './particles.js';
