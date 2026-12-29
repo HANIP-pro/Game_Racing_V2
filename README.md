@@ -12,6 +12,7 @@ Game balap 3D berbasis web menggunakan Three.js dan 5 model mobil `.glb` lokal, 
 ---
 
 ## Fitur Utama
+- **🌐 Mabar Online Gratis (PeerJS P2P):** Buat room dengan **kode 5 huruf** atau bagikan **link undangan (`?room=KODE`)** untuk balapan bareng 2–5 pemain langsung tanpa akun & tanpa server berbayar. Slot kosong bisa otomatis diisi lawan AI!
 - **5 Mobil 3D GLB:** `Valkyrie-X`, `Rosso-Veloce`, `Apex-09`, `Solaris-LMP`, dan `AeroVolt-4WD` (dengan material PBR *clearcoat*, kaca reflektif, serta putaran & belokan roda akurat).
 - **4 Lawan AI:** AI murni menjadi pembalap lawan dengan variasi jalur, 3 tingkat kesulitan (**Santai / Pro / Ekstrem**), semburan NOS lawan, kolisi percikan api, dan klasemen langsung (`POS X/5`).
 - **NOS / Turbo Boost:** Dorongan kecepatan hingga **440–452 km/j** dengan api knalpot biru ganda, *radial motion blur*, suara turbo sintetis, serta isi ulang lewat **drift** dan **slipstream** di belakang lawan.

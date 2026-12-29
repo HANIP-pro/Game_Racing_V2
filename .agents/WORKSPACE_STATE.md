@@ -1,18 +1,16 @@
 # WORKSPACE_STATE.md — Apexia Grand Endurance 3D
 
-## Current Status (v10 — Puddles/Snow Drifts, Slippery Physics, Progressive Brakes, 3x Extreme AI, Long-Range Night Headlights & Analog Gauge)
+## Current Status (v11 — Free P2P Multiplayer Mabar via PeerJS WebRTC)
 Live play link: **https://hanip-pro.github.io/Game_Racing_V2/**
 Repository: **https://github.com/HANIP-pro/Game_Racing_V2**
 
-Added in v10:
-- **Rain Puddles & Sculpted Snow Drifts (`src/sceneBuilder.js`):** 260 instanced track-hugging puddles (`MeshPhysicalMaterial` reflective alpha mask in Rain) & sculpted white snow drift mounds (Snow) with `frustumCulled = false`, scaled directly by Graphics preset (`Rendah`: 32% basic mat, `Sedang`: 68%, `Tinggi`: 100%).
-- **Slippery Wet/Snow Grip & Extra Splash (`src/main.js`, `src/particles.js`):** Noticeably lower grip + gentle lateral drift/oversteer momentum in Rain & Snow, amplified when hitting a puddle or snow drift (with extra water/snow spray!).
-- **Less Sensitive Progressive Braking (`src/main.js`):** Smooth ramp (`brakeHold`) with realistic stopping distances (`14.2 m/s²` dry, softer in rain/snow, gentler handbrake).
-- **Smarter AI & 3x Harder Extreme (`src/aiRacers.js`):** Added anti-stall launch boost, wall-slide tangent re-alignment (fixes barrier sticking!), smart lane-change overtaking when blocked ahead, and upgraded `Ekstrem` (`basePace: 1.38`, `cornerMul: 1.52`, `maxKmh: 432` / `nosMaxKmh: 495`, `accel: 38 m/s²`, aggressive NOS bursts, zero slowing down).
-- **Long-Range Night Headlights (`src/carCatalog.js`, `src/main.js`):** Extended volumetric cones (`62 m`) + real high-beam `THREE.SpotLight` (`distance: 195 m`, `intensity: 58` at night).
-- **Analog-Digital SVG Speedometer Gauge (`index.html`, `styles.css`, `src/main.js`):** 240° glowing arc gauge with outer-rim sweeping pointer needle (never blocks digital speed readout!), live `G1–G7`, `AT/MT`, `SHIFT ↑`, and cyan NOS overdrive glow.
+Added in v11:
+- **Local PeerJS Bundle (`vendor/peerjs/peerjs.min.js`, 92.8 KB):** Zero external library CDN dependency; free Google STUN servers + PeerJS public signaling.
+- **P2P Multiplayer Manager (`src/netMultiplayer.js`):** Star topology (Host creates 5-char room code `apexia-v2-room-<CODE>` → up to 5 players join directly via WebRTC DataChannel), shareable invite link `?room=<CODE>`, throttled ~18 Hz state sync, graceful disconnect/room-full handling.
+- **Mabar Lobby UI (`index.html`, `styles.css`, `src/main.js`):** `🌐 Mabar (Online)` button in Main Menu, player name persistence (`localStorage`), Create Room / Join Code / Copy Invite Link, optional `Isi slot kosong dengan lawan AI` toggle (Host-authoritative AI sync), live lobby player list showing chosen car accents & `HOST`/`P2..P5` badges, auto-open on `?room=CODE`.
+- **In-Race Multiplayer Sync (`src/main.js`):** Dedicated GLB car instances per remote player (works even when multiple players pick the same car!), smooth exponential interpolation (`lerp`), floating real-name tags, distinct minimap dots, synchronized `3-2-1-GO!` countdown & settings (Mode, AI Difficulty, Time of Day, Weather), and unified standings/podium table.
 
 ## Verification
 - `ui_audit.py --strict --json`: **`{"passed": true, "issues": []}`**.
-- Playwright WebGL QA (`1280×720` Night+Rain+Extreme+High, Noon+Snow+Extreme; mobile `375×812` Manual+Snow+Gauge): **`0` errors**.
+- Playwright QA (`1280×720` menu + modal + `?room=APX92`; mobile `375×812` `?room=APX92`): **`PEERJS_LOADED: true`, `INVITE_PREFILL: APX92`, `0` console errors, `0` failed requests**.
 - Pushed to `main` (GitHub Pages live).
