@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/controls/OrbitControls';
 import {
   buildTrackData,
+  BIOME_LABELS,
   ROAD_WIDTH,
   BARRIER_OFFSET,
   MAX_SPEED_MS,
@@ -284,15 +285,19 @@ function setMode(next) {
   worldBundle.haloLine.visible = mode === 'orbit';
 
   if (mode === 'orbit') {
-    scene.fog = null; // Clear atmospheric haze so the entire infield circuit reads crisply!
+    scene.fog = null;
+    camera.near = 60; // Razor-sharp depth buffer precision from high altitude!
+    camera.updateProjectionMatrix();
     const cx = (track.bounds.minX + track.bounds.maxX) * 0.5;
     const cz = (track.bounds.minZ + track.bounds.maxZ) * 0.5;
-    orbit.target.set(cx, 45, cz + 260);
-    camera.position.set(cx + 380, 7400, cz + 6800);
+    orbit.target.set(cx, 120, cz + 200);
+    camera.position.set(cx - 800, 6800, cz + 7200);
     orbit.update();
-    showToast('Orbit 3D — Drag untuk putar, scroll untuk zoom');
+    showToast('Orbit 3D — Gunung (Timur), Hutan (Tengah), Pantai (Barat)');
   } else {
     scene.fog = driveFog;
+    camera.near = 0.8;
+    camera.updateProjectionMatrix();
     if (mode === 'auto') {
       state.autoTime = track.cumTime[state.sampleIdx] || 0;
       showToast('Autopilot — Simulasi lap ~10:00 @ maks 350 km/j');
@@ -585,9 +590,12 @@ function updateHUD(near) {
   hudDist.textContent = `${(near.trackDist / 1000).toFixed(1)} km`;
   hudLap.textContent = String(state.lap);
   const sec = track.sectors[near.sector];
-  hudSector.textContent = `${sec.code} • ${sec.name}`;
+  const biomeTag = BIOME_LABELS[near.biome || sec.biome] || '';
+  hudSector.textContent = `${sec.code} • ${biomeTag}`;
   hudSector.style.color = sec.color;
-  hudElev.textContent = `${Math.round(state.y)} m`;
+  const gVal = Math.round(near.gradePct || 0);
+  const gStr = Math.abs(gVal) >= 1 ? ` ${gVal > 0 ? '▲' : '▼'}${Math.abs(gVal)}%` : '';
+  hudElev.textContent = `${Math.round(state.y)} m${gStr}`;
 }
 
 function animate(now) {
@@ -622,9 +630,9 @@ function animate(now) {
     if (camMode === 'chase') {
       const isPortrait = window.innerHeight > window.innerWidth;
       const dist = (isPortrait ? 13.5 : 10.6) + speedNorm * 2.2;
-      const camH = (isPortrait ? 5.2 : 4.1) + speedNorm * 0.35;
+      const camH = (isPortrait ? 5.2 : 4.2) + speedNorm * 0.35 - (near.ty || 0) * 6.5;
       carTargetPos.set(state.x - fwdX * dist, state.y + camH, state.z - fwdZ * dist);
-      carLookTarget.set(state.x + fwdX * 16, state.y + (isPortrait ? 1.0 : 1.5), state.z + fwdZ * 16);
+      carLookTarget.set(state.x + fwdX * 18, state.y + (isPortrait ? 1.0 : 1.5) + (near.ty || 0) * 18, state.z + fwdZ * 18);
       camera.fov = THREE.MathUtils.lerp(camera.fov, (isPortrait ? 66 : 60) + speedNorm * 14, dt * 5);
     } else if (camMode === 'hood') {
       carTargetPos.set(state.x + fwdX * 0.65, state.y + 1.58, state.z + fwdZ * 0.65);
@@ -663,8 +671,13 @@ window.__CIRCUIT__ = {
     totalKm: Number(track.totalKm.toFixed(2)),
     estLapSec: Math.round(track.totalTime),
     avgSpeedKmh: Math.round(track.avgSpeedKmh),
+    minElevM: Math.round(track.bounds.minY),
+    maxElevM: Math.round(track.bounds.maxY),
+    maxGradePct: Number(track.maxGradePct.toFixed(1)),
     intersections: track.intersections,
     trees: worldBundle.treeCount,
+    palms: worldBundle.palmCount,
+    rocks: worldBundle.rockCount,
     mode,
     camMode,
     speedKmh: Math.round(Math.abs(state.speed) * 3.6),
