@@ -38,8 +38,12 @@ const track = buildTrackData(32);
 const sound = createSoundEngine();
 const aiCtrl = createAiController(track);
 
-// Sprint target = end of Sector 1 (~6 km)
+// Sprint target = end of Sector 1
 const SPRINT_DISTANCE = track.samples[track.sectors[0].i1]?.dist || 6000;
+const SPRINT_KM = Math.round(SPRINT_DISTANCE / 1000);
+// Sync Sprint button label with true measured Sector 1 length
+const sprintPillBtn = document.querySelector('#mode-pills [data-mode="sprint"]');
+if (sprintPillBtn) sprintPillBtn.textContent = `Sprint ${SPRINT_KM} km`;
 
 // DOM refs
 const viewport = document.getElementById('viewport');
@@ -50,6 +54,7 @@ const aiLabelsEl = document.getElementById('ai-labels');
 const loadingPill = document.getElementById('loading-pill');
 
 const hudEl = document.getElementById('hud');
+const wrongWayEl = document.getElementById('wrong-way');
 const toastEl = document.getElementById('toast');
 const draftPill = document.getElementById('draft-pill');
 const touchControlsEl = document.getElementById('touch-controls');
@@ -83,8 +88,11 @@ const btnTime = document.getElementById('btn-time');
 const btnWeather = document.getElementById('btn-weather');
 const btnGearMode = document.getElementById('btn-gear-mode');
 const btnAudio = document.getElementById('btn-audio');
+const btnFullscreen = document.getElementById('btn-fullscreen');
 const btnReset = document.getElementById('btn-reset');
 const btnPause = document.getElementById('btn-pause');
+const menuFullscreenBtn = document.getElementById('menu-fullscreen-btn');
+const pauseFullscreenBtn = document.getElementById('pause-fullscreen');
 
 // Menu / Modals / Countdown
 const menuOverlay = document.getElementById('menu-overlay');
@@ -279,7 +287,67 @@ const gameConfig = {
   difficulty: 'pro',       // 'easy' | 'pro' | 'extreme'
   timeOfDay: 'sunset',     // 'morning' | 'noon' | 'sunset' | 'night'
   weather: 'clear',        // 'clear' | 'rain' | 'snow' | 'fog'
+  graphics: localStorage.getItem('apexia_gfx') || 'med', // 'low' | 'med' | 'high'
 };
+
+let usePostFX = true;
+let minimapTick = 0;
+let lastFov = 60;
+
+function applyGraphics(preset) {
+  const g = ['low', 'med', 'high'].includes(preset) ? preset : 'med';
+  gameConfig.graphics = g;
+  localStorage.setItem('apexia_gfx', g);
+
+  const dpr = window.devicePixelRatio || 1;
+  if (g === 'low') {
+    renderer.setPixelRatio(1.0);
+    renderer.shadowMap.enabled = false;
+    usePostFX = false;
+  } else if (g === 'med') {
+    renderer.setPixelRatio(Math.min(dpr, 1.5));
+    renderer.shadowMap.enabled = true;
+    worldBundle.sun.shadow.mapSize.set(1024, 1024);
+    if (worldBundle.sun.shadow.map) { worldBundle.sun.shadow.map.dispose(); worldBundle.sun.shadow.map = null; }
+    usePostFX = true;
+  } else {
+    renderer.setPixelRatio(Math.min(dpr, 2.0));
+    renderer.shadowMap.enabled = true;
+    worldBundle.sun.shadow.mapSize.set(2048, 2048);
+    if (worldBundle.sun.shadow.map) { worldBundle.sun.shadow.map.dispose(); worldBundle.sun.shadow.map = null; }
+    usePostFX = true;
+  }
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (postfx) postfx.setSize(window.innerWidth, window.innerHeight);
+
+  document.querySelectorAll('#gfx-pills .pill, #pause-gfx-pills .pill').forEach((p) => {
+    p.classList.toggle('active', p.dataset.gfx === g);
+  });
+}
+
+function toggleFullscreen() {
+  try {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {
+        showToast('Browser tidak mengizinkan mode layar penuh');
+      });
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  } catch {
+    showToast('Mode layar penuh tidak didukung');
+  }
+}
+
+function syncFullscreenLabels() {
+  const isFull = Boolean(document.fullscreenElement);
+  const shortTxt = isFull ? '✕ Keluar' : '⛶ Full';
+  const longTxt = isFull ? '✕ Keluar Layar Penuh' : '⛶ Layar Penuh';
+  if (btnFullscreen) btnFullscreen.textContent = shortTxt;
+  if (menuFullscreenBtn) menuFullscreenBtn.textContent = longTxt;
+  if (pauseFullscreenBtn) pauseFullscreenBtn.textContent = longTxt;
+}
+document.addEventListener('fullscreenchange', syncFullscreenLabels);
 
 let appPhase = 'menu';     // 'menu' | 'countdown' | 'racing' | 'paused' | 'finished' | 'orbit_preview'
 let mode = 'drive';        // 'drive' | 'orbit'
@@ -395,7 +463,7 @@ function updateMenuCarUI() {
 
   const aiCount = Math.max(0, Math.min(4, CARS.length - 1));
   const modeLabel =
-    gameConfig.raceMode === 'sprint' ? `Sprint 6 km • vs ${aiCount} AI` :
+    gameConfig.raceMode === 'sprint' ? `Sprint ${SPRINT_KM} km • vs ${aiCount} AI` :
     gameConfig.raceMode === 'race1' ? `1 Lap (${track.totalKm.toFixed(0)} km) • vs ${aiCount} AI` :
     'Free Drive • Jelajah Bebas';
   startSubLabel.textContent = modeLabel;
@@ -492,6 +560,8 @@ const state = {
   lapTime: 0,
   raceClock: 0,
   lap: 1,
+  checkpoint: 0,
+  wrongWayTimer: 0,
   lastTrackDist: 0,
   totalProgress: 0,
   lastSector: 0,
@@ -561,6 +631,8 @@ window.addEventListener('keydown', (e) => {
     else if (appPhase === 'orbit_preview') showMainMenu();
   } else if (e.code === 'KeyR' && (appPhase === 'racing' || appPhase === 'finished')) {
     startRace();
+  } else if (e.code === 'KeyF') {
+    toggleFullscreen();
   } else if (e.code === 'KeyC' && appPhase === 'racing') {
     const order = ['chase', 'hood', 'heli'];
     setCameraMode(order[(order.indexOf(camMode) + 1) % order.length]);
@@ -649,8 +721,11 @@ function placePlayerAtStart() {
   state.lapTime = 0;
   state.raceClock = 0;
   state.lap = 1;
+  state.checkpoint = 0;
+  state.wrongWayTimer = 0;
   state.lastTrackDist = 0;
   state.totalProgress = 0;
+  wrongWayEl.classList.add('hidden');
   state.lastSector = 0;
   state.biome = s.biome;
   state.braking = false;
@@ -687,6 +762,7 @@ function showMainMenu() {
   finishModal.classList.add('hidden');
   touchControlsEl.classList.add('hidden');
   draftPill.classList.remove('show');
+  wrongWayEl.classList.add('hidden');
   aiTagNodes.forEach((n) => (n.style.display = 'none'));
 
   setupGridModels();
@@ -733,7 +809,7 @@ function startRace() {
   const meta = getCarMeta(gameConfig.carId);
   const aiCount = aiCtrl.racers.length;
   hudMeta.textContent =
-    gameConfig.raceMode === 'sprint' ? `Sprint Sektor 1 • 6 km vs ${aiCount} AI` :
+    gameConfig.raceMode === 'sprint' ? `Sprint Sektor 1 • ${SPRINT_KM} km vs ${aiCount} AI` :
     gameConfig.raceMode === 'race1' ? `1 Lap • ${track.totalKm.toFixed(1)} km vs ${aiCount} AI` :
     `Free Drive • ${track.totalKm.toFixed(1)} km`;
   hudPosBadge.classList.toggle('hidden', gameConfig.raceMode === 'free');
@@ -806,7 +882,9 @@ function finishRace() {
   const myRank = standings.findIndex((s) => s.isPlayer) + 1;
 
   document.getElementById('finish-kicker').textContent =
-    gameConfig.raceMode === 'sprint' ? 'SPRINT 6 KM SELESAI' : 'BALAP 1 LAP SELESAI';
+    gameConfig.raceMode === 'sprint'
+      ? `SPRINT ${SPRINT_KM} KM SELESAI`
+      : `BALAP 1 LAP (${track.totalKm.toFixed(1)} KM) SELESAI`;
   document.getElementById('finish-title').textContent =
     myRank === 1 ? 'JUARA! POSISI 1' : `POSISI ${myRank} / ${standings.length}`;
   document.getElementById('finish-time').textContent = fmtTimeMs(state.finishTime);
@@ -815,10 +893,17 @@ function finishRace() {
 
   const tableEl = document.getElementById('finish-table');
   tableEl.innerHTML = '';
+  const targetProg = getFinishProgress();
   standings.forEach((row, idx) => {
-    const gap = row.finished
-      ? (idx === 0 ? fmtTimeMs(row.finishTime) : `+${(row.finishTime - standings[0].finishTime).toFixed(1)} dtk`)
-      : `${Math.max(0, (getFinishProgress() - row.progress) / 1000).toFixed(2)} km`;
+    let gap;
+    if (row.finished) {
+      gap = idx === 0
+        ? fmtTimeMs(row.finishTime)
+        : `+${Math.max(0.1, row.finishTime - standings[0].finishTime).toFixed(1)} dtk`;
+    } else {
+      const remKm = Math.max(0, (targetProg - row.progress) / 1000);
+      gap = `Sisa ${remKm.toFixed(2)} km`;
+    }
     const div = document.createElement('div');
     div.className = `ft-row${row.isPlayer ? ' me' : ''}`;
     div.innerHTML = `<span>#${idx + 1}</span><span class="ft-name"><span class="st-dot" style="background:${row.accent}"></span>${row.name}${row.isPlayer ? ' (Kamu)' : ''}</span><span>${gap}</span>`;
@@ -827,6 +912,7 @@ function finishRace() {
 
   finishModal.classList.remove('hidden');
   touchControlsEl.classList.add('hidden');
+  wrongWayEl.classList.add('hidden');
   sound.playFinish(myRank === 1);
 }
 
@@ -922,10 +1008,21 @@ document.querySelectorAll('#weather-pills .pill').forEach((p) => {
   });
 });
 
+document.querySelectorAll('#gfx-pills .pill, #pause-gfx-pills .pill').forEach((p) => {
+  p.addEventListener('click', () => {
+    sound.unlock();
+    applyGraphics(p.dataset.gfx);
+    showToast(`Grafis: ${p.dataset.gfx === 'low' ? 'Rendah (Cepat)' : p.dataset.gfx === 'high' ? 'Tinggi' : 'Sedang'}`);
+  });
+});
+
 btnStartRace.addEventListener('click', startRace);
 document.getElementById('menu-controls-btn').addEventListener('click', () => controlsModal.classList.remove('hidden'));
 document.getElementById('controls-close').addEventListener('click', () => controlsModal.classList.add('hidden'));
 document.getElementById('menu-orbit-btn').addEventListener('click', openOrbitPreview);
+btnFullscreen.addEventListener('click', toggleFullscreen);
+menuFullscreenBtn.addEventListener('click', toggleFullscreen);
+pauseFullscreenBtn.addEventListener('click', toggleFullscreen);
 
 // HUD quick toggles
 btnOrbit.addEventListener('click', () => setMode(mode === 'orbit' ? 'drive' : 'orbit'));
@@ -1126,22 +1223,45 @@ function stepDrive(dt) {
   }
   state.biome = near.biome || track.sectors[near.sector].biome;
 
-  if (state.lastTrackDist > track.totalMeters * 0.85 && near.trackDist < track.totalMeters * 0.15) {
+  // Bulletproof monotonic checkpoint lap & progress tracking (zero reverse-finish exploit!)
+  const T = track.totalMeters;
+  if (state.checkpoint === 0 && near.trackDist >= T * 0.25 && near.trackDist < T * 0.55) {
+    state.checkpoint = 1;
+  } else if (state.checkpoint === 1 && near.trackDist >= T * 0.50 && near.trackDist < T * 0.80) {
+    state.checkpoint = 2;
+  } else if (state.checkpoint === 2 && near.trackDist >= T * 0.75) {
+    state.checkpoint = 3;
+  } else if (state.checkpoint === 3 && near.trackDist < T * 0.15) {
     state.lap += 1;
+    state.checkpoint = 0;
     state.lapTime = 0;
     if (gameConfig.raceMode !== 'race1') showToast(`Lap ${state.lap - 1} selesai!`);
-  } else if (near.sector !== state.lastSector) {
+  } else if (near.sector !== state.lastSector && !(state.checkpoint === 0 && near.trackDist > T * 0.80)) {
     showToast(`${track.sectors[near.sector].code} • ${track.sectors[near.sector].name}`);
   }
   state.lastTrackDist = near.trackDist;
-  state.totalProgress = (state.lap - 1) * track.totalMeters + near.trackDist;
+  const lapDist = (state.checkpoint === 0 && near.trackDist > T * 0.80)
+    ? (near.trackDist - T) // reversed behind Start/Finish = negative progress!
+    : near.trackDist;
+  state.totalProgress = (state.lap - 1) * T + lapDist;
   state.lastSector = near.sector;
+
+  // Wrong-Way detection
+  const headingDot = Math.sin(state.yaw) * near.tx + Math.cos(state.yaw) * near.tz;
+  if (headingDot < -0.35 && Math.abs(state.speed) > 1.5) {
+    state.wrongWayTimer += dt;
+  } else if (state.speed < -2.0 && headingDot > 0.2) {
+    state.wrongWayTimer += dt * 0.8;
+  } else {
+    state.wrongWayTimer = Math.max(0, state.wrongWayTimer - dt * 2.5);
+  }
+  wrongWayEl.classList.toggle('hidden', state.wrongWayTimer < 0.35);
 
   state.raceClock += dt;
   if (Math.abs(state.speed) > 0.5 || state.lapTime > 0) state.lapTime += dt;
 
   const finishProg = getFinishProgress();
-  if (finishProg > 0 && state.totalProgress >= finishProg && !state.finished) {
+  if (finishProg > 0 && state.raceClock >= 8.0 && state.totalProgress >= finishProg && !state.finished) {
     finishRace();
   }
 
@@ -1285,14 +1405,16 @@ function updateHUD(near) {
 
   hudTime.textContent = fmtTime(gameConfig.raceMode === 'free' ? state.lapTime : state.raceClock);
   if (gameConfig.raceMode === 'sprint') {
-    const pct = Math.min(100, (state.totalProgress / SPRINT_DISTANCE) * 100);
-    hudDist.textContent = `${(state.totalProgress / 1000).toFixed(1)}/6 km`;
+    const progKm = Math.max(0, state.totalProgress) / 1000;
+    const pct = Math.max(0, Math.min(100, (state.totalProgress / SPRINT_DISTANCE) * 100));
+    hudDist.textContent = `${progKm.toFixed(1)}/${SPRINT_KM} km`;
     hudLap.textContent = `${Math.round(pct)}%`;
   } else if (gameConfig.raceMode === 'race1') {
-    hudDist.textContent = `${(near.trackDist / 1000).toFixed(1)} km`;
+    const progKm = Math.max(0, state.totalProgress) / 1000;
+    hudDist.textContent = `${progKm.toFixed(1)} km`;
     hudLap.textContent = `${Math.min(1, state.lap)}/1`;
   } else {
-    hudDist.textContent = `${(near.trackDist / 1000).toFixed(1)} km`;
+    hudDist.textContent = `${(Math.max(0, near.trackDist) / 1000).toFixed(1)} km`;
     hudLap.textContent = String(state.lap);
   }
 
@@ -1441,7 +1563,10 @@ function animate(now) {
       carLookTarget.set(state.x + fwdX * 12, state.smoothY + 1, state.z + fwdZ * 12);
       camera.fov = THREE.MathUtils.lerp(camera.fov, 56, 1 - Math.exp(-5 * frameDt));
     }
-    camera.updateProjectionMatrix();
+    if (Math.abs(camera.fov - lastFov) > 0.05) {
+      camera.updateProjectionMatrix();
+      lastFov = camera.fov;
+    }
 
     const lerpRate = camMode === 'hood' ? 1 : (1 - Math.exp(-12 * frameDt));
     smoothCamPos.lerp(carTargetPos, lerpRate);
@@ -1452,11 +1577,14 @@ function animate(now) {
 
   if (appPhase !== 'menu') {
     updateHUD(near);
-    drawMinimap();
+    minimapTick += 1;
+    if (gameConfig.graphics !== 'low' || minimapTick % 3 === 0) {
+      drawMinimap();
+    }
     updateAiLabels();
   }
 
-  if (postfx && mode !== 'orbit' && appPhase !== 'orbit_preview') {
+  if (usePostFX && postfx && mode !== 'orbit' && appPhase !== 'orbit_preview') {
     postfx.setSpeedNorm(speedNorm);
     postfx.setNosAmount(state.nosAmount);
     postfx.render();
@@ -1483,7 +1611,11 @@ window.__CIRCUIT__ = {
     carId: gameConfig.carId,
     raceMode: gameConfig.raceMode,
     transmission: gameConfig.transmission,
+    graphics: gameConfig.graphics,
     gear: state.gear,
+    checkpoint: state.checkpoint,
+    totalProgress: Math.round(state.totalProgress),
+    wrongWay: !wrongWayEl.classList.contains('hidden'),
     timeOfDay: gameConfig.timeOfDay,
     weather: gameConfig.weather,
     difficulty: gameConfig.difficulty,
@@ -1504,7 +1636,20 @@ window.__CIRCUIT__ = {
   setCameraMode,
   setEnvironment: applyEnvironment,
   setTransmission: applyTransmission,
+  setGraphics: applyGraphics,
   shiftGear,
+  triggerWrongWayTest: () => {
+    state.yaw += Math.PI;
+    state.speed = 18;
+    state.wrongWayTimer = 1.0;
+  },
+  reverseOverStartTest: () => {
+    const s = track.samples[track.count - 1];
+    state.x = s.x; state.z = s.z;
+    state.sampleIdx = track.count - 1;
+    state.lastTrackDist = s.dist;
+    state.speed = 12;
+  },
   teleportToSample,
   skipCountdownAndBoost: () => {
     clearCountdown();
@@ -1521,8 +1666,10 @@ window.__CIRCUIT__ = {
   },
 };
 
+applyGraphics(gameConfig.graphics);
 applyEnvironment('sunset', 'clear');
 applyTransmission('auto');
+syncFullscreenLabels();
 placePlayerAtStart();
 initCatalogsAndCars();
 requestAnimationFrame(animate);

@@ -24,17 +24,15 @@ export function createAiController(track) {
     const cfg = DIFFICULTY_CFG[difficulty] || DIFFICULTY_CFG.pro;
     const n = track.count;
 
-    // Place 4 AI rivals in staggered 2x2 starting grid right ahead / beside player
+    // Place 4 AI rivals in staggered 2x2 grid strictly AHEAD of Start/Finish (trackDist > 0!)
     carBundles.forEach((bundle, idx) => {
-      const startSample = ((n - 1 + Math.floor(idx / 2) * 1) + 0) % n;
       const lateralOffset = LANE_PRESETS[idx % LANE_PRESETS.length];
-      const baseDist = idx < 2 ? 9.5 : 19.0; // right ahead of player (player starts P5!)
-      const sp = track.samples[startSample];
-      const fx = sp.tx;
-      const fz = sp.tz;
-      const sx = sp.x + fx * baseDist + sp.rx * lateralOffset;
-      const sz = sp.z + fz * baseDist + sp.rz * lateralOffset;
-      const near = track.findNearest(sx, sz, startSample);
+      const baseDist = idx < 2 ? 11.0 : 21.0; // strictly ahead of player at sample 0
+      const sp = track.samples[0];
+      const sx = sp.x + sp.tx * baseDist + sp.rx * lateralOffset;
+      const sz = sp.z + sp.tz * baseDist + sp.rz * lateralOffset;
+      const near = track.findNearest(sx, sz, 0);
+      const startDist = near.trackDist > track.totalMeters * 0.8 ? 0 : near.trackDist;
 
       racers.push({
         id: bundle.meta.id,
@@ -59,12 +57,13 @@ export function createAiController(track) {
         laneCurrent: lateralOffset,
         personality: 0.94 + (idx * 0.032) + (cfg.basePace - 0.87) * 0.05,
         sampleIdx: near.index,
-        trackDist: near.trackDist,
-        totalProgress: near.trackDist,
+        trackDist: startDist,
+        totalProgress: startDist,
+        checkpoint: 0,
         lap: 1,
         finished: false,
         finishTime: 0,
-        lastTrackDist: near.trackDist,
+        lastTrackDist: startDist,
         sparkCooldown: 0,
       });
 
@@ -202,14 +201,25 @@ export function createAiController(track) {
       r.y = near.py;
       r.trackDist = near.trackDist;
 
-      // Lap & progress tracking
-      if (r.lastTrackDist > track.totalMeters * 0.85 && near.trackDist < track.totalMeters * 0.15) {
+      // Bulletproof monotonic checkpoint lap & progress tracking
+      const T = track.totalMeters;
+      if (r.checkpoint === 0 && near.trackDist >= T * 0.25 && near.trackDist < T * 0.55) {
+        r.checkpoint = 1;
+      } else if (r.checkpoint === 1 && near.trackDist >= T * 0.50 && near.trackDist < T * 0.80) {
+        r.checkpoint = 2;
+      } else if (r.checkpoint === 2 && near.trackDist >= T * 0.75) {
+        r.checkpoint = 3;
+      } else if (r.checkpoint === 3 && near.trackDist < T * 0.15) {
         r.lap += 1;
+        r.checkpoint = 0;
       }
       r.lastTrackDist = near.trackDist;
-      r.totalProgress = (r.lap - 1) * track.totalMeters + near.trackDist;
+      const lapDist = (r.checkpoint === 0 && near.trackDist > T * 0.80)
+        ? (near.trackDist - T) // reversed behind Start line = negative progress!
+        : near.trackDist;
+      r.totalProgress = (r.lap - 1) * T + lapDist;
 
-      if (!r.finished && finishProgress > 0 && r.totalProgress >= finishProgress) {
+      if (!r.finished && finishProgress > 0 && raceClock >= 5.0 && r.totalProgress >= finishProgress) {
         r.finished = true;
         r.finishTime = raceClock;
       }

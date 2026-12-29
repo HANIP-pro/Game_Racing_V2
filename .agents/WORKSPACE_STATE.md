@@ -1,16 +1,17 @@
 # WORKSPACE_STATE.md — Apexia Grand Endurance 3D
 
-## Current Status (v8 — Time of Day, 4 Weathers, Manual/Matic Transmission, Extensible Catalog & GitHub Pages)
+## Current Status (v9 — Checkpoint Fix, Wrong-Way, Fullscreen, Graphics Presets & Ergonomic Mobile Controls)
 Live play link: **https://hanip-pro.github.io/Game_Racing_V2/**
 Repository: **https://github.com/HANIP-pro/Game_Racing_V2**
 
-Added in v8:
-- **4 Time-of-Day presets (`src/sceneBuilder.js`):** `Pagi` (`morning`), `Siang` (`noon`), `Sore` (`sunset`), `Malam` (`night` — starry sky, moon disc, moonlit visibility boost & brighter car headlights).
-- **4 Weather systems (`src/particles.js`, `src/sceneBuilder.js`):** `Cerah` (`clear`), `Hujan` (`rain` — rain streaks + wet spray), `Bersalju` (`snow` — 3D drifting snowflakes + snow spray + reduced grip), `Berkabut` (`fog` — dense atmospheric fog).
-- **Manual & Automatic (Matic) Transmission (`src/main.js`, `index.html`, `styles.css`):** Toggle `Otomatis (Matic)` vs `Manual 7-speed` (`Q`/`E` or `[`/`]`, mobile `G-`/`G+`, Gamepad `LB`/`RB`, `G` quick toggle) with real gear speed limits, RPM bar, torque curves, engine braking, and redline `SHIFT ↑` warning.
-- **Extensible Car & Map Manifest (`assets/catalog.json`, `src/carCatalog.js`, `src/mapCatalog.js`, `src/trackData.js`):** Single JSON manifest auto-populates cars & maps in the Main Menu and AI opponent pool (`README.md` documents how to add new cars/maps).
+Added/fixed in v9:
+- **Checkpoint & Instant/Reverse Finish Bug Fix (`src/aiRacers.js`, `src/main.js`):** Placed AI starting grid strictly ahead of Start/Finish (`trackDist > 0`), added sequential monotonic checkpoints (`25% / 50% / 75%`), treated reversing behind Start as negative progress (`near.trackDist - T`), required minimum race clock before finish triggers, synced Sprint distance label dynamically (`SPRINT_KM`), and fixed finish modal category/time/remaining-distance formatting.
+- **Wrong-Way Indicator (`#wrong-way`):** Detects driving opposite track tangent (`dot < -0.35`) and displays flashing `↺ SALAH ARAH!` alert.
+- **Fullscreen Toggle (`Layar Penuh` / `F`):** Added in Main Menu, HUD top bar, and Pause modal with `fullscreenchange` label sync.
+- **Graphics Quality Presets (`Rendah / Sedang / Tinggi`) & Optimizations:** Saved in `localStorage`, disables shadows/postfx and throttles minimap on `Rendah`, skips redundant `camera.updateProjectionMatrix()` calls when FOV is steady.
+- **Ergonomic Mobile Touch Controls (`375×812`):** Redesign matching Asphalt/Real Racing ergonomics — large `◀` `▶` bottom-left with stacked `G+`/`G-` above, tall `GAS` + `REM` pedals bottom-right with circular glowing `⚡ NOS` hovering above, speedometer moved to top-right leaving center road unobstructed.
 
 ## Verification
 - `ui_audit.py --strict --json`: **`{"passed": true, "issues": []}`**.
-- Playwright WebGL QA (`1280×720` menu, Night+Fog+Manual, Noon+Snow, Morning+Rain, mobile `375×812` Night+Snow+Manual): **`0` console errors, `0` failed requests**.
-- GitHub Pages deployed on `main` / `/` (`build_type: "legacy"`).
+- Playwright QA (`1280×720` menu, reverse-over-start test staying `racing` at `-26 m`, wrong-way alert, low graphics; mobile `375×812` ergonomic manual layout): **`0` errors**.
+- Pushed to `main` (GitHub Pages `legacy` live).

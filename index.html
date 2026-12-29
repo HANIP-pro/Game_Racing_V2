@@ -52,10 +52,14 @@
           <button type="button" class="btn" id="btn-weather" title="Ganti cuaca: Cerah / Hujan / Salju / Kabut">Cerah</button>
           <button type="button" class="btn" id="btn-gear-mode" title="Ganti transmisi: Matic / Manual (G)">Matic</button>
           <button type="button" class="btn" id="btn-audio" title="Suara On/Off">Suara</button>
+          <button type="button" class="btn" id="btn-fullscreen" title="Layar Penuh (F)">⛶ Full</button>
           <button type="button" class="btn" id="btn-reset" title="Reset balap (R)">Reset</button>
           <button type="button" class="btn btn-accent" id="btn-pause" title="Jeda / Menu (ESC)">Menu</button>
         </nav>
       </div>
+
+      <!-- Wrong-Way Alert -->
+      <div id="wrong-way" class="wrong-way hidden" role="alert" aria-live="assertive">↺ SALAH ARAH!</div>
 
       <!-- Toast & Draft Notification -->
       <div id="toast" class="glass" role="status" aria-live="polite"></div>
@@ -141,6 +145,7 @@
           <a href="./showroom.html" class="menu-link glass">Showroom 3D</a>
           <button type="button" class="menu-link glass" id="menu-controls-btn">Kontrol</button>
           <button type="button" class="menu-link glass" id="menu-orbit-btn">Preview Peta</button>
+          <button type="button" class="menu-link glass" id="menu-fullscreen-btn">⛶ Layar Penuh</button>
         </div>
       </div>
 
@@ -197,12 +202,17 @@
               </div>
             </div>
             <div class="setup-group">
-              <span class="panel-label">CUACA</span>
+              <span class="panel-label">CUACA &amp; GRAFIS</span>
               <div class="pill-group four-col" id="weather-pills">
                 <button type="button" class="pill active" data-weather="clear">Cerah</button>
                 <button type="button" class="pill" data-weather="rain">Hujan</button>
                 <button type="button" class="pill" data-weather="snow">Salju</button>
                 <button type="button" class="pill" data-weather="fog">Kabut</button>
+              </div>
+              <div class="pill-group" id="gfx-pills">
+                <button type="button" class="pill" data-gfx="low">Grafis Rendah</button>
+                <button type="button" class="pill active" data-gfx="med">Grafis Sedang</button>
+                <button type="button" class="pill" data-gfx="high">Grafis Tinggi</button>
               </div>
             </div>
           </div>
@@ -239,8 +249,17 @@
       <div class="modal-card glass">
         <h3>Permainan Dijeda</h3>
         <p class="modal-sub" id="pause-sub">Pilih aksi untuk melanjutkan balapan</p>
+        <div class="pause-gfx">
+          <span class="panel-label">KUALITAS GRAFIS</span>
+          <div class="pill-group" id="pause-gfx-pills">
+            <button type="button" class="pill" data-gfx="low">Rendah</button>
+            <button type="button" class="pill active" data-gfx="med">Sedang</button>
+            <button type="button" class="pill" data-gfx="high">Tinggi</button>
+          </div>
+        </div>
         <div class="modal-actions">
           <button type="button" class="modal-btn primary" id="pause-resume">Lanjutkan</button>
+          <button type="button" class="modal-btn" id="pause-fullscreen">⛶ Layar Penuh</button>
           <button type="button" class="modal-btn" id="pause-restart">Ulang Balap</button>
           <button type="button" class="modal-btn" id="pause-orbit">Lihat Peta 3D</button>
           <button type="button" class="modal-btn" id="pause-menu">Menu Utama</button>
@@ -269,18 +288,24 @@
     <!-- Loading Indicator -->
     <div id="loading-pill" class="loading-pill glass">Memuat 5 mobil 3D &amp; sirkuit...</div>
 
-    <!-- Mobile Touch Controls -->
+    <!-- Mobile Touch Controls (Ergonomic Asphalt / Real Racing Layout!) -->
     <div class="touch-controls hidden" id="touch-controls" aria-label="Kontrol Sentuh">
-      <div class="touch-group">
-        <button type="button" class="touch-btn" id="touch-left" aria-label="Belok kiri">◀</button>
-        <button type="button" class="touch-btn" id="touch-right" aria-label="Belok kanan">▶</button>
-        <button type="button" class="touch-btn touch-gear hidden" id="touch-gear-down" aria-label="Turun gigi">G-</button>
-        <button type="button" class="touch-btn touch-gear hidden" id="touch-gear-up" aria-label="Naik gigi">G+</button>
+      <div class="touch-left-zone">
+        <div class="touch-shift-stack">
+          <button type="button" class="touch-btn touch-gear hidden" id="touch-gear-up" aria-label="Naik gigi">G+</button>
+          <button type="button" class="touch-btn touch-gear hidden" id="touch-gear-down" aria-label="Turun gigi">G-</button>
+        </div>
+        <div class="touch-steer-pair">
+          <button type="button" class="touch-btn touch-steer" id="touch-left" aria-label="Belok kiri">◀</button>
+          <button type="button" class="touch-btn touch-steer" id="touch-right" aria-label="Belok kanan">▶</button>
+        </div>
       </div>
-      <div class="touch-group">
-        <button type="button" class="touch-btn touch-nos" id="touch-nos" aria-label="NOS Turbo">NOS</button>
-        <button type="button" class="touch-btn touch-pedal" id="touch-brake" aria-label="Rem">REM</button>
-        <button type="button" class="touch-btn touch-pedal" id="touch-gas" aria-label="Gas">GAS</button>
+      <div class="touch-right-zone">
+        <button type="button" class="touch-btn touch-nos" id="touch-nos" aria-label="NOS Turbo">⚡ NOS</button>
+        <div class="touch-pedal-pair">
+          <button type="button" class="touch-btn touch-brake-pedal" id="touch-brake" aria-label="Rem">REM</button>
+          <button type="button" class="touch-btn touch-gas-pedal" id="touch-gas" aria-label="Gas">GAS</button>
+        </div>
       </div>
     </div>
   </div>
