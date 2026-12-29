@@ -29,6 +29,7 @@ import {
   createGrassBladeMaterial,
   createStratifiedBoulderGeo,
 } from './vegetation.js';
+import { buildWorldMonuments } from './monuments.js';
 
 function createCheckeredTexture() {
   const c = document.createElement('canvas');
@@ -1379,6 +1380,9 @@ export function buildCircuitWorld(scene, renderer, track) {
   haloGroup.visible = false;
   world.add(haloGroup);
 
+  // 20. Historical & Ancient World Landmarks (Egypt, Greece, Rome, Medieval Europe, Pagoda, Skyline)
+  const monuments = buildWorldMonuments(world, track, evalTerrain, BARRIER_OFFSET);
+
   return {
     world,
     sun,
@@ -1386,8 +1390,11 @@ export function buildCircuitWorld(scene, renderer, track) {
     treeCount: treesPlaced,
     palmCount: palmsPlaced,
     rockCount: rocksPlaced,
+    monumentCount: monuments.count,
+    monumentNames: monuments.names,
     update(dt, carPos) {
       timeUniform.value += dt;
+      monuments.update(dt);
       // Gentle bobbing motion for coastal sailboats
       for (let i = 0; i < boats.length; i++) {
         boats[i].rotation.z = Math.sin(timeUniform.value * 1.1 + i) * 0.06;
