@@ -653,8 +653,241 @@ function buildLighthouse(sample) {
   return group;
 }
 
+function distToRiverPts(riverPts, x, z) {
+  if (!riverPts || riverPts.length === 0) return Infinity;
+  let best = Infinity;
+  for (let i = 0; i < riverPts.length; i += 2) {
+    const dx = x - riverPts[i].x;
+    const dz = z - riverPts[i].z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < best) best = d2;
+  }
+  return Math.sqrt(best);
+}
+
+function buildRiverMesh(riverPts, riverWaterY, timeUniform) {
+  const rPos = [], rUv = [], rIdx = [];
+  for (let i = 0; i < riverPts.length; i++) {
+    const p = riverPts[i];
+    const next = riverPts[Math.min(riverPts.length - 1, i + 1)];
+    const prev = riverPts[Math.max(0, i - 1)];
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const l = Math.hypot(dx, dz) || 1;
+    const rx = -dz / l;
+    const rz = dx / l;
+    const u = i / Math.max(1, riverPts.length - 1);
+    const taper = Math.sin(Math.min(1, u * 4.0) * Math.PI * 0.5) * Math.sin(Math.min(1, (1 - u) * 3.2) * Math.PI * 0.5);
+    const halfW = 26 + taper * 54 + Math.sin(i * 0.28) * 11;
+    const wy = riverWaterY - u * 5.2;
+    rPos.push(p.x - rx * halfW, wy, p.z - rz * halfW);
+    rPos.push(p.x + rx * halfW, wy, p.z + rz * halfW);
+    rUv.push(0, u * 24, 1, u * 24);
+    if (i < riverPts.length - 1) {
+      const k = i * 2;
+      rIdx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(rUv, 2));
+  geo.setIndex(rIdx);
+  geo.computeVertexNormals();
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: timeUniform,
+      uSunDir: { value: SUN_DIR },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      varying vec2 vUv;
+      varying vec3 vWPos;
+      void main() {
+        float flow = vUv.y - uTime * 1.15;
+        float w1 = sin(flow * 9.0 + vUv.x * 8.0);
+        float w2 = cos(flow * 15.0 - vUv.x * 11.0);
+        float foam = smoothstep(0.68, 0.98, abs(vUv.x - 0.5) * 2.0 + 0.14 * w1);
+        vec3 deep = vec3(0.03, 0.34, 0.44);
+        vec3 shallow = vec3(0.09, 0.62, 0.68);
+        vec3 col = mix(deep, shallow, 0.45 + 0.25 * w2 + 0.3 * (1.0 - abs(vUv.x - 0.5) * 2.0));
+        col = mix(col, vec3(0.84, 0.96, 0.98), foam * 0.48);
+        float spec = pow(max(0.0, 0.5 + 0.5 * sin(flow * 22.0 + w1 * 2.0)), 14.0);
+        col += vec3(0.95, 0.98, 1.0) * spec * 0.32;
+        float bankAlpha = smoothstep(0.0, 0.10, vUv.x) * smoothstep(1.0, 0.90, vUv.x);
+        gl_FragColor = vec4(col, 0.88 * max(0.35, bankAlpha));
+      }
+    `,
+  });
+  return new THREE.Mesh(geo, mat);
+}
+
+function buildSwampWater(bounds, swampWaterY, timeUniform) {
+  const w = bounds.width * 0.42 + 400;
+  const d = bounds.depth * 0.94 + 300;
+  const geo = new THREE.PlaneGeometry(w, d, 1, 1);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uTime: timeUniform },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vWPos;
+      void main() {
+        vec2 p = vWPos.xz * 0.032;
+        float r1 = sin(p.x * 1.4 + uTime * 0.4) * cos(p.y * 1.2 - uTime * 0.3);
+        float r2 = sin((p.x + p.y) * 2.3 - uTime * 0.5);
+        float algae = smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(vWPos.x * 0.011 + r1 * 1.6) * cos(vWPos.z * 0.012));
+        vec3 murky = vec3(0.14, 0.21, 0.11);
+        vec3 moss = vec3(0.25, 0.33, 0.15);
+        vec3 col = mix(murky, moss, algae * 0.65);
+        col += vec3(0.05, 0.07, 0.06) * max(0.0, r1 * 0.5 + r2 * 0.5);
+        float ex = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
+        float ey = smoothstep(0.0, 0.15, vUv.y) * smoothstep(1.0, 0.85, vUv.y);
+        gl_FragColor = vec4(col, 0.82 * ex * ey);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(bounds.minX + bounds.width * 0.16, swampWaterY, (bounds.minZ + bounds.maxZ) * 0.5);
+  return mesh;
+}
+
+function buildRiverBridge(sample) {
+  const grp = new THREE.Group();
+  grp.position.set(sample.x, sample.y, sample.z);
+  const hl = Math.hypot(sample.tx, sample.tz) || 1;
+  grp.rotation.order = 'YXZ';
+  grp.rotation.y = Math.atan2(sample.tx, sample.tz);
+  grp.rotation.x = -Math.atan2(sample.ty, hl);
+
+  const spanLen = 148;
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.78, metalness: 0.2 });
+  const archMat = new THREE.MeshStandardMaterial({ color: 0x0891b2, roughness: 0.36, metalness: 0.62 });
+  const pierMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88, metalness: 0.12 });
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.4, metalness: 0.65 });
+
+  // Under-deck steel box girder placed cleanly BELOW the road & embankment skirt (zero road clipping!)
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + BARRIER_OFFSET * 0.9, 3.2, spanLen), deckMat);
+  deck.position.y = -4.6;
+  grp.add(deck);
+
+  // Twin graceful parabolic side arches clear of the road shoulders!
+  const archOffsetX = BARRIER_OFFSET + 2.2;
+  for (const side of [-1, 1]) {
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(62, 2.2, 8, 28, Math.PI), archMat);
+    arch.rotation.y = Math.PI / 2;
+    arch.scale.set(1.0, 0.48, 1.0);
+    arch.position.set(archOffsetX * side, 0.2, 0);
+    grp.add(arch);
+
+    // Vertical suspender cables
+    for (let z = -48; z <= 48; z += 16) {
+      const ratio = z / 62;
+      if (Math.abs(ratio) >= 0.96) continue;
+      const archH = Math.sqrt(Math.max(0.01, 1 - ratio * ratio)) * 62 * 0.48;
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, archH + 3.6, 6), cableMat);
+      cable.position.set(archOffsetX * side, archH * 0.5 - 1.4, z);
+      grp.add(cable);
+    }
+  }
+
+  // Overhead cross-braces linking the twin arches
+  for (const z of [-24, 0, 24]) {
+    const h = Math.sqrt(1 - (z / 62) ** 2) * 62 * 0.48 + 0.2;
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(archOffsetX * 2 + 2.4, 1.2, 1.6), archMat);
+    brace.position.set(0, h, z);
+    grp.add(brace);
+  }
+
+  // Stone piers dropping cleanly into the riverbed
+  for (const pz of [-58, 58]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + BARRIER_OFFSET * 0.85, 42, 12), pierMat);
+    pier.position.set(0, -25.8, pz);
+    grp.add(pier);
+  }
+
+  return grp;
+}
+
 function createHeightField(track) {
   const b = track.bounds;
+  if (track.isValleyMap) {
+    const swampY = track.swampWaterY ?? 5.4;
+    const riverPts = track.riverPoints || [];
+    const swampRightX = b.minX + b.width * 0.30;
+    return function evalTerrain(vx, vz) {
+      const near = track.findNearest(vx, vz);
+      const d = near.absDist;
+      const blend = Math.max(0, Math.min(1, (d - (BARRIER_OFFSET + 8)) / 220));
+      const smooth = blend * blend * (3 - 2 * blend);
+
+      const macro =
+        Math.sin(vx * 0.0014) * Math.cos(vz * 0.0016) * 42 +
+        Math.sin(vx * 0.0034 + vz * 0.0029) * 18;
+
+      // Alpine mountain peaks cradling S2 Gunung Garuda (NE quadrant)
+      const pk1 = Math.exp(-(((vx - (b.maxX + 180)) / 920) ** 2 + ((vz - (b.minZ + 120)) / 900) ** 2)) * 285;
+      const pk2 = Math.exp(-(((vx - (b.maxX - 780)) / 820) ** 2 + ((vz - (b.minZ - 260)) / 820) ** 2)) * 235;
+      const pk3 = Math.exp(-(((vx - (b.maxX + 140)) / 680) ** 2 + ((vz - (b.minZ + 1350)) / 660) ** 2)) * 165;
+      const mountainMass = (pk1 + pk2 + pk3) * smooth;
+
+      // Lowland swamp basin on the west side
+      const swampX = Math.max(0, Math.min(1, (swampRightX - vx) / 480));
+      const swampZ = Math.max(0, Math.min(1, (b.depth * 0.56 - Math.abs(vz - (b.minZ + b.maxZ) * 0.5)) / 420));
+      const swampBlend = swampX * swampZ;
+
+      let y = (near.py - 1.35) * (1 - smooth) + (near.py - 8.5 + macro) * smooth + mountainMass;
+
+      // Carve winding river channel in S4 valley
+      const dRiv = distToRiverPts(riverPts, vx, vz);
+      if (dRiv < 145) {
+        const rf = Math.max(0, 1 - dRiv / 145);
+        const carve = rf * rf * (3 - 2 * rf);
+        y = THREE.MathUtils.lerp(y, 1.4, carve * 0.88);
+      }
+
+      // Flatten/submerge swamp marsh basin around peat islets
+      if (swampBlend > 0.04 && d > BARRIER_OFFSET + 10) {
+        const peatTarget = swampY - 3.6 + Math.sin(vx * 0.011) * Math.cos(vz * 0.010) * 4.8;
+        const carve = Math.min(1, smooth * swampBlend * 0.94);
+        y = THREE.MathUtils.lerp(y, peatTarget, carve);
+      } else if (d > 150 && dRiv >= 145) {
+        y = Math.max(12.5, y);
+      }
+
+      // Guarantee zero terrain clipping on road, shoulders, and tight mountain switchbacks!
+      if (d < BARRIER_OFFSET + 65 && dRiv > 85) {
+        y = Math.min(y, near.py - 1.55);
+      }
+      return { y, near, oceanBlend: 0, swampBlend, dRiv };
+    };
+  }
+
   const coastEdgeX = b.minX + 180;
   return function evalTerrain(vx, vz) {
     const near = track.findNearest(vx, vz);
@@ -688,7 +921,7 @@ function createHeightField(track) {
     if (d < 155) {
       y = Math.min(y, near.py - 1.45);
     }
-    return { y, near, oceanBlend };
+    return { y, near, oceanBlend, swampBlend: 0, dRiv: Infinity };
   };
 }
 
@@ -783,12 +1016,16 @@ export function buildCircuitWorld(scene, renderer, track) {
   const cAlpine = new THREE.Color(0x6a7567);
   const cRock = new THREE.Color(0x68707c);
   const cSnow = new THREE.Color(0xeef4fa);
+  const cHillGold = new THREE.Color(0x7c9839);
+  const cRiverBank = new THREE.Color(0x5b6c61);
+  const cSwampMud = new THREE.Color(0x28351c);
+  const cSwampMoss = new THREE.Color(0x3f5228);
   const tmpCol = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i);
     const vz = posAttr.getZ(i);
-    const { y, oceanBlend } = evalTerrain(vx, vz);
+    const { y, oceanBlend, swampBlend, dRiv } = evalTerrain(vx, vz);
     posAttr.setY(i, y);
     const ix = Math.max(0, Math.min(tSegs, Math.round((vx + tHalf) / tCell)));
     const iz = Math.max(0, Math.min(tSegs, Math.round((vz + tHalf) / tCell)));
@@ -797,9 +1034,20 @@ export function buildCircuitWorld(scene, renderer, track) {
     const mNoise = tileableFBM((vx + 5000) * 0.00018, (vz + 5000) * 0.00018, 6, 3, 131);
     const mFine = tileableFBM((vx + 5000) * 0.00065, (vz + 5000) * 0.00065, 8, 2, 211);
 
-    if (y < -2.0) {
+    if (track.isValleyMap && swampBlend > 0.30 && y < 30) {
+      const st = Math.max(0, Math.min(1, (y - 1) / 14));
+      tmpCol.lerpColors(cSwampMud, cSwampMoss, st);
+    } else if (track.isValleyMap && dRiv < 140 && y < 44) {
+      const rt = Math.max(0, Math.min(1, (dRiv - 40) / 100));
+      tmpCol.lerpColors(cRiverBank, cGrassLow, rt);
+    } else if (track.isValleyMap && y < 185) {
+      const elevT = Math.max(0, Math.min(1, (y - 12) / 173));
+      tmpCol.lerpColors(cHillGold, cMeadowBright, Math.max(0, Math.min(1, mNoise * 1.1)));
+      if (mFine > 0.55) tmpCol.lerp(cForest, (mFine - 0.55) * 1.3);
+      tmpCol.lerp(cForest, elevT * 0.62);
+    } else if (!track.isValleyMap && y < -2.0) {
       tmpCol.copy(cSeabed);
-    } else if (y < 14.5 || (oceanBlend > 0.35 && y < 24)) {
+    } else if (!track.isValleyMap && (y < 14.5 || (oceanBlend > 0.35 && y < 24))) {
       const t = Math.max(0, Math.min(1, (y + 2) / 16.5));
       tmpCol.lerpColors(cSand, cGrassLow, Math.max(0, t - 0.52) * 2.1);
     } else if (y < 165) {
@@ -812,10 +1060,10 @@ export function buildCircuitWorld(scene, renderer, track) {
     } else if (y < 305) {
       tmpCol.lerpColors(cForest, cAlpine, (y - 165) / 140);
       if (mNoise > 0.5) tmpCol.lerp(cGrassLow, (mNoise - 0.5) * 0.45);
-    } else if (y < 465) {
-      tmpCol.lerpColors(cAlpine, cRock, (y - 305) / 160);
+    } else if (y < 430) {
+      tmpCol.lerpColors(cAlpine, cRock, (y - 305) / 125);
     } else {
-      tmpCol.lerpColors(cRock, cSnow, Math.min(1, (y - 465) / 120));
+      tmpCol.lerpColors(cRock, cSnow, Math.min(1, (y - 430) / 110));
     }
     vColors[i * 3] = tmpCol.r; vColors[i * 3 + 1] = tmpCol.g; vColors[i * 3 + 2] = tmpCol.b;
   }
@@ -855,8 +1103,51 @@ export function buildCircuitWorld(scene, renderer, track) {
   terrain.receiveShadow = true;
   world.add(terrain);
 
-  // 5. Animated Reflective Sunset Ocean Shader
-  world.add(buildOcean(timeUniform));
+  // 5. Water System: Animated Ocean (Map 1) OR River + Swamp Marsh + Bridges + Boardwalk (Map 2)
+  if (track.isValleyMap) {
+    if (track.riverPoints && track.riverPoints.length > 1) {
+      world.add(buildRiverMesh(track.riverPoints, track.riverWaterY, timeUniform));
+    }
+    world.add(buildSwampWater(b, track.swampWaterY, timeUniform));
+    // 3 Arched River Bridges crossing S4 Lembah Sungai!
+    for (const pt of (track.bridgePts || [])) {
+      const bs = track.samples[Math.min(track.count - 1, pt * track.samplesPerSeg)];
+      if (bs) world.add(buildRiverBridge(bs));
+    }
+    // Raised Swamp Boardwalk Causeway Pilings flanking low-lying swamp sections!
+    const pilingGeo = new THREE.CylinderGeometry(0.95, 1.15, 18, 7);
+    const pilingMat = new THREE.MeshStandardMaterial({ color: 0x5c4632, roughness: 0.94 });
+    const beamGeo = new THREE.BoxGeometry(2.0, 1.1, 14);
+    const pilingPts = [];
+    for (let i = 0; i < track.count; i += 3) {
+      const s = track.samples[i];
+      if (s.biome !== 'swamp' || s.y > 22) continue;
+      for (const side of [-1, 1]) pilingPts.push({ s, side });
+    }
+    if (pilingPts.length > 0) {
+      const pInst = new THREE.InstancedMesh(pilingGeo, pilingMat, pilingPts.length);
+      const bInst = new THREE.InstancedMesh(beamGeo, pilingMat, pilingPts.length);
+      const pd = new THREE.Object3D();
+      pilingPts.forEach(({ s, side }, idx) => {
+        const off = BARRIER_OFFSET - 0.2;
+        const px = s.x + s.rx * off * side;
+        const pz = s.z + s.rz * off * side;
+        pd.position.set(px, s.y - 8.5, pz);
+        pd.rotation.set(0, 0, 0);
+        pd.scale.set(1, 1, 1);
+        pd.updateMatrix();
+        pInst.setMatrixAt(idx, pd.matrix);
+
+        pd.position.set(px, s.y - 1.2, pz);
+        pd.rotation.set(0, Math.atan2(s.tx, s.tz), 0);
+        pd.updateMatrix();
+        bInst.setMatrixAt(idx, pd.matrix);
+      });
+      world.add(pInst, bInst);
+    }
+  } else {
+    world.add(buildOcean(timeUniform));
+  }
 
   // 6. Gravel Shoulders (Normal-Mapped!) + Stone Retaining Embankment Skirts
   const shoulderMat = new THREE.MeshStandardMaterial({
@@ -982,21 +1273,38 @@ export function buildCircuitWorld(scene, renderer, track) {
     standZones.push({ x: gx, z: gz, r: length * 0.56 + 14 });
   };
 
-  // Start/Finish & S1 Forest Arena
-  placeStand(10, 1, 28, 160, 7, 0x1e293b);
-  placeStand(46, 1, 26, 118, 6, 0x334155);
-  placeStand(82, -1, 24, 108, 5, 0x0f172a);
-  placeStand(track.landmarks[1].sampleIndex, 1, 34, 112, 6, 0x1d4ed8);
-  placeStand(track.landmarks[1].sampleIndex + 26, -1, 28, 92, 5, 0x1e3a8a);
-  // S2 Mountain Pass & Hub Overlooks
-  placeStand(track.landmarks[2].sampleIndex, 1, 28, 92, 5, 0x14532d);
-  placeStand(track.landmarks[3].sampleIndex, -1, 28, 96, 5, 0x166534);
-  // S3 Valley Hairpin (pushed back so roof stays clear of guardrail!)
-  placeStand(track.landmarks[4].sampleIndex, 1, 38, 120, 6, 0xb45309);
-  // S4 Coastal Beachfront (inland grassy side facing the ocean!)
-  placeStand(track.landmarks[5].sampleIndex, -1, 26, 104, 5, 0x0e7490);
-  // S5 Seaside Final Straight
-  placeStand(track.landmarks[7].sampleIndex, 1, 28, 126, 6, 0x991b1b);
+  const lmAt = (idx) => track.samples[track.landmarks[Math.min(track.landmarks.length - 1, idx)].sampleIndex];
+  if (track.isValleyMap) {
+    // S1 Bukit Kencana
+    placeStand(10, 1, 28, 150, 7, 0x1e293b);
+    placeStand(46, 1, 26, 112, 6, 0x365314);
+    placeStand(track.landmarks[1].sampleIndex, -1, 30, 108, 5, 0x3f6212);
+    // S2 Gunung Garuda
+    placeStand(track.landmarks[2].sampleIndex, 1, 30, 96, 5, 0x334155);
+    // S3 Hutan Rimba
+    placeStand(track.landmarks[3].sampleIndex, -1, 30, 102, 5, 0x14532d);
+    // S4 Lembah Sungai (near Bridge #2)
+    placeStand(track.landmarks[5].sampleIndex + 12, 1, 30, 98, 5, 0x0e7490);
+    // S5 Rawa Berkabut entry overlook
+    placeStand(track.landmarks[7].sampleIndex - 22, -1, 32, 92, 5, 0x3f4f22);
+  } else {
+    // Start/Finish & S1 Forest Arena
+    placeStand(10, 1, 28, 160, 7, 0x1e293b);
+    placeStand(46, 1, 26, 118, 6, 0x334155);
+    placeStand(82, -1, 24, 108, 5, 0x0f172a);
+    placeStand(track.landmarks[1].sampleIndex, 1, 34, 112, 6, 0x1d4ed8);
+    placeStand(track.landmarks[1].sampleIndex + 26, -1, 28, 92, 5, 0x1e3a8a);
+    // S2 Mountain Pass & Hub Overlooks
+    placeStand(track.landmarks[2].sampleIndex, 1, 28, 92, 5, 0x14532d);
+    placeStand(track.landmarks[3].sampleIndex, -1, 28, 96, 5, 0x166534);
+    // S3 Valley Hairpin (pushed back so roof stays clear of guardrail!)
+    placeStand(track.landmarks[4].sampleIndex, 1, 38, 120, 6, 0xb45309);
+    // S4 Coastal Beachfront (inland grassy side facing the ocean!)
+    placeStand(track.landmarks[5].sampleIndex, -1, 26, 104, 5, 0x0e7490);
+    // S5 Seaside Final Straight
+    placeStand(track.landmarks[7].sampleIndex, 1, 28, 126, 6, 0x991b1b);
+  }
+  void lmAt;
 
   const inStandZone = (px, pz) => {
     for (let i = 0; i < standZones.length; i++) {
@@ -1006,7 +1314,9 @@ export function buildCircuitWorld(scene, renderer, track) {
     return false;
   };
 
-  world.add(buildLighthouse(track.samples[track.landmarks[6].sampleIndex]));
+  if (!track.isValleyMap) {
+    world.add(buildLighthouse(track.samples[track.landmarks[6].sampleIndex]));
+  }
 
   // 13. Animated Waving Racing Flags & Emissive Sponsor Banners (Cloth Shader!)
   const flagTexA = createFlagTexture('#ef4444', '#f8fafc');
@@ -1031,12 +1341,20 @@ export function buildCircuitWorld(scene, renderer, track) {
   }
 
   // Emissive Sponsor/Neon Boards at key corners & Start/Finish
-  const sponsorLabels = [
-    { text: 'APEXIA GRAND', color: '#ef4444' },
-    { text: 'TURBO 350', color: '#3b82f6' },
-    { text: 'ALPINE PASS', color: '#22c55e' },
-    { text: 'COASTAL GT', color: '#06b6d4' },
-  ];
+  const sponsorLabels = track.isValleyMap
+    ? [
+        { text: 'SYLVA RIDGE', color: '#a3e635' },
+        { text: 'GUNUNG GARUDA', color: '#38bdf8' },
+        { text: 'HUTAN RIMBA', color: '#22c55e' },
+        { text: 'LEMBAH SUNGAI', color: '#06b6d4' },
+        { text: 'RAWA BERKABUT', color: '#a3a835' },
+      ]
+    : [
+        { text: 'APEXIA GRAND', color: '#ef4444' },
+        { text: 'TURBO 350', color: '#3b82f6' },
+        { text: 'ALPINE PASS', color: '#22c55e' },
+        { text: 'COASTAL GT', color: '#06b6d4' },
+      ];
   const sponsorMats = sponsorLabels.map((sp) => {
     const tex = createSponsorTexture(sp.text, sp.color);
     return new THREE.MeshStandardMaterial({
@@ -1158,6 +1476,7 @@ export function buildCircuitWorld(scene, renderer, track) {
     if ((treesPlaced + snowPlaced) < 1300) {
       const s = track.samples[(rand() * track.count) | 0];
       if (s.biome === 'coast' && rand() < 0.65) continue;
+      if (s.biome === 'swamp' && rand() < 0.85) continue;
       const side = rand() < 0.5 ? -1 : 1;
       const off = BARRIER_OFFSET + 13 + rand() * 175;
       tx = s.x + s.rx * off * side;
@@ -1166,9 +1485,10 @@ export function buildCircuitWorld(scene, renderer, track) {
       tx = b.minX - 750 + rand() * (b.width + 2100);
       tz = b.minZ - 750 + rand() * (b.depth + 1900);
     }
-    const { near } = evalTerrain(tx, tz);
+    const { near, dRiv } = evalTerrain(tx, tz);
+    if (track.isValleyMap && dRiv < 92) continue;
     const y = sampleMeshY(tx, tz);
-    if (y < 16 || y > 335) continue;
+    if (y < 16 || y > 385) continue;
     if (near.absDist < BARRIER_OFFSET + 12) continue;
     if (near.index < 90 && near.absDist < 84) continue;
     if (inStandZone(tx, tz)) continue;
@@ -1233,7 +1553,8 @@ export function buildCircuitWorld(scene, renderer, track) {
       ox = b.minX - 500 + rand() * (b.width + 1500);
       oz = b.minZ - 500 + rand() * (b.depth + 1300);
     }
-    const { near } = evalTerrain(ox, oz);
+    const { near, dRiv } = evalTerrain(ox, oz);
+    if (track.isValleyMap && dRiv < 92) continue;
     const y = sampleMeshY(ox, oz);
     if (y < 15.5 || y > 188 || near.absDist < BARRIER_OFFSET + 14) continue;
     if (near.index < 90 && near.absDist < 84) continue;
@@ -1261,7 +1582,8 @@ export function buildCircuitWorld(scene, renderer, track) {
   let tuftsPlaced = 0;
   attempts = 0;
   const placeGrassClump = (gx, gz, largeMeadow = false) => {
-    const { near } = evalTerrain(gx, gz);
+    const { near, dRiv } = evalTerrain(gx, gz);
+    if (track.isValleyMap && dRiv < 88) return false;
     const y = sampleMeshY(gx, gz);
     if (y < 14 || y > 240 || near.absDist < BARRIER_OFFSET + 1.8) return false;
     const baseSc = largeMeadow ? (1.2 + rand() * 1.75) : (0.85 + rand() * 1.35);
@@ -1310,66 +1632,103 @@ export function buildCircuitWorld(scene, renderer, track) {
   if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
   world.add(grassInst);
 
-  // 17. Coastal Palm Trees (2x denser: 5 splayed drooping fronds + AO disc!)
-  const MAX_PALMS = 320;
-  const pTrunkGeo = new THREE.CylinderGeometry(0.38, 0.72, 13.5, 6);
-  const pFrondGeo = new THREE.ConeGeometry(1.7, 9.2, 4);
-  pFrondGeo.scale(1.0, 1.0, 0.35);
-  const pTrunkMat = new THREE.MeshStandardMaterial({ color: 0x8b6b4a, roughness: 0.9 });
-  const pTopMat = new THREE.MeshStandardMaterial({ color: 0x3f9c42, roughness: 0.72 });
-  const pTrunkInst = new THREE.InstancedMesh(pTrunkGeo, pTrunkMat, MAX_PALMS);
-  const pFrondInst = new THREE.InstancedMesh(pFrondGeo, pTopMat, MAX_PALMS * 5);
-  const palmAoInst = new THREE.InstancedMesh(aoGeo, aoDiscMat, MAX_PALMS);
-
+  // 17. Coastal Palm Trees (Map 1) OR Swamp Cypress / Marsh Trees (Map 2)
   let palmsPlaced = 0;
-  attempts = 0;
-  while (palmsPlaced < MAX_PALMS && attempts < 14000) {
-    attempts++;
-    const sIdx = track.sectors[3].i0 + ((rand() * (track.sectors[4].i1 - track.sectors[3].i0)) | 0);
-    const s = track.samples[Math.min(track.count - 1, sIdx)];
-    const side = rand() < 0.72 ? -1 : 1;
-    const off = BARRIER_OFFSET + 14 + rand() * 165;
-    const px = s.x + s.rx * off * side + (rand() - 0.5) * 55;
-    const pz = s.z + s.rz * off * side + (rand() - 0.5) * 55;
-    const { near } = evalTerrain(px, pz);
-    const y = sampleMeshY(px, pz);
-    if (y < 0.8 || y > 30) continue;
-    if (near.absDist < BARRIER_OFFSET + 13) continue;
-    if (inStandZone(px, pz)) continue;
+  if (!track.isValleyMap) {
+    const MAX_PALMS = 320;
+    const pTrunkGeo = new THREE.CylinderGeometry(0.38, 0.72, 13.5, 6);
+    const pFrondGeo = new THREE.ConeGeometry(1.7, 9.2, 4);
+    pFrondGeo.scale(1.0, 1.0, 0.35);
+    const pTrunkMat = new THREE.MeshStandardMaterial({ color: 0x8b6b4a, roughness: 0.9 });
+    const pTopMat = new THREE.MeshStandardMaterial({ color: 0x3f9c42, roughness: 0.72 });
+    const pTrunkInst = new THREE.InstancedMesh(pTrunkGeo, pTrunkMat, MAX_PALMS);
+    const pFrondInst = new THREE.InstancedMesh(pFrondGeo, pTopMat, MAX_PALMS * 5);
+    const palmAoInst = new THREE.InstancedMesh(aoGeo, aoDiscMat, MAX_PALMS);
 
-    const sc = 0.85 + rand() * 0.65;
-    const tilt = (rand() - 0.5) * 0.22;
-    dummy.position.set(px, y + 6.2 * sc, pz);
-    dummy.rotation.set(tilt, rand() * Math.PI * 2, tilt * 0.6);
-    dummy.scale.set(sc, sc, sc);
-    dummy.updateMatrix();
-    pTrunkInst.setMatrixAt(palmsPlaced, dummy.matrix);
+    attempts = 0;
+    while (palmsPlaced < MAX_PALMS && attempts < 14000) {
+      attempts++;
+      const sIdx = track.sectors[3].i0 + ((rand() * (track.sectors[4].i1 - track.sectors[3].i0)) | 0);
+      const s = track.samples[Math.min(track.count - 1, sIdx)];
+      const side = rand() < 0.72 ? -1 : 1;
+      const off = BARRIER_OFFSET + 14 + rand() * 165;
+      const px = s.x + s.rx * off * side + (rand() - 0.5) * 55;
+      const pz = s.z + s.rz * off * side + (rand() - 0.5) * 55;
+      const { near } = evalTerrain(px, pz);
+      const y = sampleMeshY(px, pz);
+      if (y < 0.8 || y > 30) continue;
+      if (near.absDist < BARRIER_OFFSET + 13) continue;
+      if (inStandZone(px, pz)) continue;
 
-    const topX = px + tilt * 6.8 * sc;
-    const topY = y + 12.6 * sc;
-    const topZ = pz + tilt * 6.8 * sc;
-    const baseYaw = rand() * Math.PI * 2;
-    for (let f = 0; f < 5; f++) {
-      const ang = baseYaw + (f / 5) * Math.PI * 2;
-      dummy.position.set(topX + Math.cos(ang) * 3.2 * sc, topY - 0.6 * sc, topZ + Math.sin(ang) * 3.2 * sc);
-      dummy.rotation.order = 'YXZ';
-      dummy.rotation.set(1.18, -ang + Math.PI * 0.5, 0);
+      const sc = 0.85 + rand() * 0.65;
+      const tilt = (rand() - 0.5) * 0.22;
+      dummy.position.set(px, y + 6.2 * sc, pz);
+      dummy.rotation.set(tilt, rand() * Math.PI * 2, tilt * 0.6);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
-      pFrondInst.setMatrixAt(palmsPlaced * 5 + f, dummy.matrix);
-    }
+      pTrunkInst.setMatrixAt(palmsPlaced, dummy.matrix);
 
-    dummy.position.set(px, y + 0.15, pz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(sc * 0.8, 1, sc * 0.8);
-    dummy.updateMatrix();
-    palmAoInst.setMatrixAt(palmsPlaced, dummy.matrix);
-    palmsPlaced++;
+      const topX = px + tilt * 6.8 * sc;
+      const topY = y + 12.6 * sc;
+      const topZ = pz + tilt * 6.8 * sc;
+      const baseYaw = rand() * Math.PI * 2;
+      for (let f = 0; f < 5; f++) {
+        const ang = baseYaw + (f / 5) * Math.PI * 2;
+        dummy.position.set(topX + Math.cos(ang) * 3.2 * sc, topY - 0.6 * sc, topZ + Math.sin(ang) * 3.2 * sc);
+        dummy.rotation.order = 'YXZ';
+        dummy.rotation.set(1.18, -ang + Math.PI * 0.5, 0);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        pFrondInst.setMatrixAt(palmsPlaced * 5 + f, dummy.matrix);
+      }
+
+      dummy.position.set(px, y + 0.15, pz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(sc * 0.8, 1, sc * 0.8);
+      dummy.updateMatrix();
+      palmAoInst.setMatrixAt(palmsPlaced, dummy.matrix);
+      palmsPlaced++;
+    }
+    pTrunkInst.count = palmsPlaced;
+    pFrondInst.count = palmsPlaced * 5;
+    palmAoInst.count = palmsPlaced;
+    world.add(pTrunkInst, pFrondInst, palmAoInst);
+  } else {
+    // Swamp Cypress / Marsh trees using feathery alpha-masked broadleaf & spruce rigs (zero lollipop blobs!)
+    const MAX_CYPRESS = 380;
+    const cypFolMat = createFoliageMaterial(oakTex, timeUniform, SUN_DIR, 0x73853a);
+    const cypTrunkInst = new THREE.InstancedMesh(oakTrunkGeo, barkMat, MAX_CYPRESS);
+    const cypFolInst = new THREE.InstancedMesh(oakFolGeo, cypFolMat, MAX_CYPRESS);
+    let cypPlaced = 0;
+    const swampSec = track.sectors[4];
+    attempts = 0;
+    while (cypPlaced < MAX_CYPRESS && attempts < 14000) {
+      attempts++;
+      const sIdx = swampSec.i0 + ((rand() * (swampSec.i1 - swampSec.i0)) | 0);
+      const s = track.samples[Math.min(track.count - 1, sIdx)];
+      const side = rand() < 0.5 ? -1 : 1;
+      const off = BARRIER_OFFSET + 16 + rand() * 220;
+      const cx = s.x + s.rx * off * side + (rand() - 0.5) * 60;
+      const cz = s.z + s.rz * off * side + (rand() - 0.5) * 60;
+      const { near } = evalTerrain(cx, cz);
+      if (near.absDist < BARRIER_OFFSET + 14) continue;
+      if (inStandZone(cx, cz)) continue;
+      const wy = Math.max(track.swampWaterY - 0.9, sampleMeshY(cx, cz));
+      if (wy > 28) continue;
+      const sc = 0.88 + rand() * 1.15;
+      dummy.position.set(cx, wy - 0.8, cz);
+      dummy.rotation.set((rand() - 0.5) * 0.08, rand() * Math.PI * 2, (rand() - 0.5) * 0.08);
+      dummy.scale.set(sc * 0.95, sc * (0.95 + rand() * 0.35), sc * 0.95);
+      dummy.updateMatrix();
+      cypTrunkInst.setMatrixAt(cypPlaced, dummy.matrix);
+      cypFolInst.setMatrixAt(cypPlaced, dummy.matrix);
+      cypPlaced++;
+    }
+    cypTrunkInst.count = cypPlaced;
+    cypFolInst.count = cypPlaced;
+    world.add(cypTrunkInst, cypFolInst);
+    palmsPlaced = cypPlaced;
   }
-  pTrunkInst.count = palmsPlaced;
-  pFrondInst.count = palmsPlaced * 5;
-  palmAoInst.count = palmsPlaced;
-  world.add(pTrunkInst, pFrondInst, palmAoInst);
 
   // 18. Stratified Angular Granite Boulders (dark mossy AO base -> slate face -> snow/dust cap!)
   const MAX_ROCKS = 420;
@@ -1388,7 +1747,8 @@ export function buildCircuitWorld(scene, renderer, track) {
     attempts++;
     const rx = b.minX - 500 + rand() * (b.width + 1800);
     const rz = b.minZ - 650 + rand() * (b.depth + 1400);
-    const { near } = evalTerrain(rx, rz);
+    const { near, dRiv } = evalTerrain(rx, rz);
+    if (track.isValleyMap && dRiv < 82) continue;
     const y = sampleMeshY(rx, rz);
     if (y < 14) continue;
     if (near.absDist < BARRIER_OFFSET + 20) continue;
@@ -1506,22 +1866,24 @@ export function buildCircuitWorld(scene, renderer, track) {
     }
   }
 
-  // Coastal Sailboats floating in the Ocean beside S4 Golden Beach!
+  // Coastal Sailboats floating in the Ocean beside S4 Golden Beach (Map 1 only!)
   const boats = [];
-  for (let i = 0; i < 6; i++) {
-    const boat = new THREE.Group();
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.2, 16), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }));
-    hull.position.y = 1.0;
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 18, 6), new THREE.MeshStandardMaterial({ color: 0x334155 }));
-    mast.position.y = 10;
-    const sail = new THREE.Mesh(new THREE.ConeGeometry(6.2, 14, 3), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3e0, emissiveIntensity: 0.12, side: THREE.DoubleSide }));
-    sail.position.set(0, 10.5, 1.5);
-    sail.scale.set(0.12, 1, 1);
-    boat.add(hull, mast, sail);
-    boat.position.set(b.minX - 240 - i * 190, 0.2, b.minZ + 380 + i * 360);
-    boat.rotation.y = 0.2 + i * 0.35;
-    world.add(boat);
-    boats.push(boat);
+  if (!track.isValleyMap) {
+    for (let i = 0; i < 6; i++) {
+      const boat = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.2, 16), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }));
+      hull.position.y = 1.0;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 18, 6), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      mast.position.y = 10;
+      const sail = new THREE.Mesh(new THREE.ConeGeometry(6.2, 14, 3), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3e0, emissiveIntensity: 0.12, side: THREE.DoubleSide }));
+      sail.position.set(0, 10.5, 1.5);
+      sail.scale.set(0.12, 1, 1);
+      boat.add(hull, mast, sail);
+      boat.position.set(b.minX - 240 - i * 190, 0.2, b.minZ + 380 + i * 360);
+      boat.rotation.y = 0.2 + i * 0.35;
+      world.add(boat);
+      boats.push(boat);
+    }
   }
 
   // 18c. Weather Surface Hazards: Rain Puddles & Snow Drifts (scaled by graphics setting!)

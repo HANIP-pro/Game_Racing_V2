@@ -4,6 +4,7 @@
 // automatically appears in the Main Menu without editing UI code.
 // =============================================================================
 import { CONTROL_POINTS, SECTORS, LANDMARKS } from './trackData.js';
+import { MAP2_CONFIG } from './map2Data.js';
 
 export const DEFAULT_MAPS = [
   {
@@ -16,7 +17,9 @@ export const DEFAULT_MAPS = [
     controlPoints: CONTROL_POINTS,
     sectors: SECTORS,
     landmarks: LANDMARKS,
+    isValleyMap: false,
   },
+  MAP2_CONFIG,
 ];
 
 export let MAPS = [...DEFAULT_MAPS];
@@ -31,13 +34,16 @@ export async function loadMapCatalog() {
     if (!res.ok) return MAPS;
     const data = await res.json();
     if (Array.isArray(data.maps) && data.maps.length > 0) {
-      MAPS = data.maps.map((m) => ({
-        ...DEFAULT_MAPS[0],
-        ...m,
-        controlPoints: Array.isArray(m.controlPoints) && m.controlPoints.length >= 6 ? m.controlPoints : CONTROL_POINTS,
-        sectors: Array.isArray(m.sectors) && m.sectors.length >= 1 ? m.sectors : SECTORS,
-        landmarks: Array.isArray(m.landmarks) && m.landmarks.length >= 1 ? m.landmarks : LANDMARKS,
-      }));
+      MAPS = data.maps.map((m) => {
+        const base = DEFAULT_MAPS.find((dm) => dm.id === m.id) || DEFAULT_MAPS[0];
+        return {
+          ...base,
+          ...m,
+          controlPoints: Array.isArray(m.controlPoints) && m.controlPoints.length >= 6 ? m.controlPoints : base.controlPoints,
+          sectors: Array.isArray(m.sectors) && m.sectors.length >= 1 ? m.sectors : base.sectors,
+          landmarks: Array.isArray(m.landmarks) && m.landmarks.length >= 1 ? m.landmarks : base.landmarks,
+        };
+      });
     }
   } catch {
     MAPS = [...DEFAULT_MAPS];

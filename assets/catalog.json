@@ -91,6 +91,14 @@
       "defaultTime": "sunset",
       "defaultWeather": "clear",
       "sprintLabel": "Sprint 6 km"
+    },
+    {
+      "id": "sylva_ridge",
+      "name": "Sylva Ridge & Mire",
+      "tag": "31.5 km • Bukit, Gunung, Hutan, Sungai & Rawa",
+      "defaultTime": "sunset",
+      "defaultWeather": "clear",
+      "sprintLabel": "Sprint 6 km"
     }
   ]
 }

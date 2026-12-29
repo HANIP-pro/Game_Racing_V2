@@ -35,16 +35,19 @@ const GEAR_MAX_KMH = [0, 74, 122, 172, 224, 276, 326, 455];
 // Load dynamic map catalog first if URL param specifies a custom map
 const urlParams = new URLSearchParams(window.location.search);
 const requestedMapId = urlParams.get('map') || localStorage.getItem('apexia_map') || 'apexia_endurance';
-const track = buildTrackData(32);
+const initialMapMeta = getMapMeta(requestedMapId);
+const track = buildTrackData(32, initialMapMeta);
 const sound = createSoundEngine();
 const aiCtrl = createAiController(track);
 
 // Sprint target = end of Sector 1
 const SPRINT_DISTANCE = track.samples[track.sectors[0].i1]?.dist || 6000;
 const SPRINT_KM = Math.round(SPRINT_DISTANCE / 1000);
-// Sync Sprint button label with true measured Sector 1 length
+// Sync Sprint & 1-Lap button labels with true measured track lengths
 const sprintPillBtn = document.querySelector('#mode-pills [data-mode="sprint"]');
 if (sprintPillBtn) sprintPillBtn.textContent = `Sprint ${SPRINT_KM} km`;
+const race1PillBtn = document.querySelector('#mode-pills [data-mode="race1"]');
+if (race1PillBtn) race1PillBtn.textContent = `1 Lap (${track.totalKm.toFixed(1)} km)`;
 
 // DOM refs
 const viewport = document.getElementById('viewport');
@@ -313,8 +316,12 @@ function resolveRegionWeather(near) {
   if (idx < 64) return 'clear';
   // Mountain region -> Snow
   if (biome === 'mountain') return 'snow';
-  // Beach / Coast region -> Clear
-  if (biome === 'coast') return 'clear';
+  // Swamp -> Atmospheric Mist/Fog
+  if (biome === 'swamp') return 'fog';
+  // River valley -> Rain
+  if (biome === 'river') return 'rain';
+  // Beach / Coast & Hills -> Clear
+  if (biome === 'coast' || biome === 'hill') return 'clear';
   // Forest entry -> Fog, deeper forest -> Rain
   const s1Entry = idx >= 64 && idx < 155;
   const s3Start = track.sectors[2]?.i0 || 704;
@@ -476,22 +483,23 @@ function applyTransmission(next) {
 
 function buildMapSelectionUI() {
   mapPillsEl.innerHTML = '';
+  const activeMap = getMapMeta(track.mapId);
+  gameConfig.mapId = activeMap.id;
   for (const m of MAPS) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `pill${m.id === gameConfig.mapId ? ' active' : ''}`;
+    btn.className = `pill${m.id === track.mapId ? ' active' : ''}`;
     btn.textContent = `${m.name} — ${m.tag}`;
     btn.addEventListener('click', () => {
       sound.unlock();
-      gameConfig.mapId = m.id;
+      if (m.id === track.mapId) return;
       localStorage.setItem('apexia_map', m.id);
-      mapPillsEl.querySelectorAll('.pill').forEach((p) => p.classList.toggle('active', p === btn));
-      if (m.defaultTime) applyEnvironment(m.defaultTime, gameConfig.weather);
-      if (m.defaultWeather) applyEnvironment(gameConfig.timeOfDay, m.defaultWeather);
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('map', m.id);
+      window.location.href = nextUrl.toString();
     });
     mapPillsEl.appendChild(btn);
   }
-  const activeMap = getMapMeta(gameConfig.mapId);
   menuTrackInfo.textContent = `${activeMap.name} • ${track.totalKm.toFixed(1)} km • ${CARS.length} mobil 3D GLB • NOS • Lawan AI`;
 }
 
@@ -1777,6 +1785,33 @@ function drawMinimap() {
   const { ox, oz, s } = getMinimapTransform(w, h);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+
+  // Subtle swamp basin + winding river overlay for valley maps (Map 2)
+  if (track.isValleyMap) {
+    const b = track.bounds;
+    ctx.save();
+    ctx.fillStyle = 'rgba(101, 130, 48, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(
+      ox + (b.minX + b.width * 0.14) * s,
+      oz + (b.minZ + b.depth * 0.45) * s,
+      b.width * 0.19 * s,
+      b.depth * 0.42 * s,
+      -0.08, 0, Math.PI * 2
+    );
+    ctx.fill();
+    if (track.riverPoints && track.riverPoints.length > 1) {
+      ctx.beginPath();
+      track.riverPoints.forEach((rp, idx) => {
+        const rx = ox + rp.x * s, ry = oz + rp.z * s;
+        if (idx === 0) ctx.moveTo(rx, ry); else ctx.lineTo(rx, ry);
+      });
+      ctx.strokeStyle = 'rgba(6, 182, 212, 0.72)';
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   ctx.beginPath();
   for (let i = 0; i < track.count; i += 2) {

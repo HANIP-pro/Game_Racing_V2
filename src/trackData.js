@@ -67,8 +67,11 @@ export const SECTORS = [
 
 export const BIOME_LABELS = {
   coast: 'Pantai',
+  hill: 'Bukit',
   forest: 'Hutan',
   mountain: 'Gunung',
+  river: 'Sungai',
+  swamp: 'Rawa-rawa',
 };
 
 export const LANDMARKS = [
@@ -140,12 +143,15 @@ export function buildTrackData(samplesPerSeg = 32, customMap = null) {
   }
 
   // Double-pass Gaussian-like elevation smoothing (silky climbs & zero bumps!)
+  const elevSmoothPass = (customMap && Number.isFinite(customMap.elevSmoothPass)) ? customMap.elevSmoothPass : 2;
+  const elevSmoothHalf = (customMap && Number.isFinite(customMap.elevSmoothHalf)) ? customMap.elevSmoothHalf : 10;
+  const elevSmoothWin = elevSmoothHalf * 2 + 1;
   const tmpE = new Float64Array(M);
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < elevSmoothPass; pass++) {
     for (let i = 0; i < M; i++) {
       let sum = 0;
-      for (let k = -10; k <= 10; k++) sum += raw[(i + k + M) % M].e;
-      tmpE[i] = sum / 21;
+      for (let k = -elevSmoothHalf; k <= elevSmoothHalf; k++) sum += raw[(i + k + M) % M].e;
+      tmpE[i] = sum / elevSmoothWin;
     }
     for (let i = 0; i < M; i++) raw[i].e = tmpE[i];
   }
@@ -215,12 +221,17 @@ export function buildTrackData(samplesPerSeg = 32, customMap = null) {
     return { meterPerUnit, ds, v, totalTime, cumTime, cumDist, totalMeters };
   }
 
-  let lo = 18000, hi = 36000, phys = null;
-  for (let it = 0; it < 24; it++) {
-    const mid = (lo + hi) * 0.5;
-    phys = solvePhysics(mid);
-    if (phys.totalTime < 600) lo = mid;
-    else hi = mid;
+  let phys = null;
+  if (customMap && Number.isFinite(customMap.targetMeters) && customMap.targetMeters > 5000) {
+    phys = solvePhysics(customMap.targetMeters);
+  } else {
+    let lo = 18000, hi = 36000;
+    for (let it = 0; it < 24; it++) {
+      const mid = (lo + hi) * 0.5;
+      phys = solvePhysics(mid);
+      if (phys.totalTime < 600) lo = mid;
+      else hi = mid;
+    }
   }
 
   const meterPerUnit = phys.meterPerUnit;
@@ -490,7 +501,43 @@ export function buildTrackData(samplesPerSeg = 32, customMap = null) {
     };
   }
 
+  // Smooth world-space river polyline for valley maps (used by terrain carving, water mesh & minimap)
+  let riverPoints = null;
+  if (customMap && Array.isArray(customMap.riverCtrl) && customMap.riverCtrl.length >= 2) {
+    const rc = customMap.riverCtrl;
+    riverPoints = [];
+    for (let i = 0; i < rc.length - 1; i++) {
+      const p0 = rc[Math.max(0, i - 1)];
+      const p1 = rc[i];
+      const p2 = rc[i + 1];
+      const p3 = rc[Math.min(rc.length - 1, i + 2)];
+      for (let j = 0; j < 20; j++) {
+        const t = j / 20;
+        const nx = catmullRom(p0.x, p1.x, p2.x, p3.x, t);
+        const nz = catmullRom(p0.y, p1.y, p2.y, p3.y, t);
+        riverPoints.push({
+          nx, nz,
+          x: (nx - cx) * meterPerUnit,
+          z: (nz - cz) * meterPerUnit,
+        });
+      }
+    }
+    const lastR = rc[rc.length - 1];
+    riverPoints.push({
+      nx: lastR.x, nz: lastR.y,
+      x: (lastR.x - cx) * meterPerUnit,
+      z: (lastR.y - cz) * meterPerUnit,
+    });
+  }
+
   return {
+    mapId: (customMap && customMap.id) || 'apexia_endurance',
+    mapName: (customMap && customMap.name) || 'Apexia Endurance',
+    isValleyMap: Boolean(customMap && customMap.isValleyMap),
+    riverPoints,
+    bridgePts: (customMap && Array.isArray(customMap.bridgePts)) ? customMap.bridgePts : [],
+    riverWaterY: (customMap && Number.isFinite(customMap.riverWaterY)) ? customMap.riverWaterY : 11.2,
+    swampWaterY: (customMap && Number.isFinite(customMap.swampWaterY)) ? customMap.swampWaterY : 5.4,
     samples,
     samplesPerSeg,
     count: M,
