@@ -945,20 +945,23 @@ export function buildCircuitWorld(scene, renderer, track) {
   postsInst.count = pIdx;
   world.add(postsInst);
 
-  // 10. Start/Finish Checkered Line
+  // 10. Start/Finish Checkered Line & Overhead Arch (EXACT SAME sample & heading!)
   const sfSample = track.samples[0];
+  const sfGroup = new THREE.Group();
+  sfGroup.position.set(sfSample.x, sfSample.y, sfSample.z);
+  sfGroup.rotation.y = Math.atan2(sfSample.tx, sfSample.tz);
   const sfStripe = new THREE.Mesh(
     new THREE.PlaneGeometry(ROAD_WIDTH, 4.2),
     new THREE.MeshStandardMaterial({ map: createCheckeredTexture(), roughness: 0.86, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: -2 })
   );
   sfStripe.rotation.x = -Math.PI / 2;
-  sfStripe.rotation.z = -Math.atan2(sfSample.tx, sfSample.tz);
-  sfStripe.position.set(sfSample.x, sfSample.y + 0.08, sfSample.z);
-  world.add(sfStripe);
+  sfStripe.position.y = 0.09;
+  sfGroup.add(sfStripe);
+  world.add(sfGroup);
 
   // 11. Emissive Sector Overhead Arches
   track.sectors.forEach((sec) => {
-    const s = track.samples[sec.id === 0 ? 3 : sec.i0];
+    const s = track.samples[sec.id === 0 ? 0 : sec.i0];
     const label = sec.id === 0 ? 'START / FINISH' : sec.name;
     world.add(buildOverheadArch(s, sec.code, label, sec.color, ROAD_WIDTH + 9));
   });
@@ -1686,19 +1689,33 @@ export function buildCircuitWorld(scene, renderer, track) {
 
   let activeWeatherName = 'clear';
   let activeGfxLevel = 'med';
+  let activeFogObj = null;
+  let targetTimeKey = 'sunset';
+  let smoothRain = 0, smoothSnow = 0, smoothFog = 0;
+  let targetRain = 0, targetSnow = 0, targetFog = 0;
+  const targetFogColor = new THREE.Color(TIME_PRESETS.sunset.fogColor);
+  let targetFogDensity = TIME_PRESETS.sunset.fogDensity;
+  let targetOvercast = 0;
+  let targetSunInt = TIME_PRESETS.sunset.sunInt;
+  let targetHemiInt = TIME_PRESETS.sunset.hemiInt;
+  let targetExposure = TIME_PRESETS.sunset.exposure;
 
   function updateHazardVisuals() {
     const isLow = activeGfxLevel === 'low';
     const isMed = activeGfxLevel === 'med';
     const count = isLow ? Math.floor(hPlaced * 0.32) : isMed ? Math.floor(hPlaced * 0.68) : hPlaced;
 
-    puddleInst.visible = activeWeatherName === 'rain';
+    puddleInst.visible = smoothRain > 0.02;
     puddleInst.count = count;
     puddleInst.material = isLow ? puddleMatLow : puddleMatHigh;
+    puddleMatHigh.opacity = 0.78 * smoothRain;
+    puddleMatLow.opacity = 0.56 * smoothRain;
 
-    snowDriftInst.visible = activeWeatherName === 'snow';
+    snowDriftInst.visible = smoothSnow > 0.02;
     snowDriftInst.count = count;
     snowDriftInst.material = isLow ? snowDriftMatLow : snowDriftMatHigh;
+    snowDriftMatHigh.opacity = 0.92 * smoothSnow;
+    snowDriftMatLow.opacity = 0.82 * smoothSnow;
   }
 
   // 19. Bold Colored Sector Ribbon Overlay visible in Orbit Overview
@@ -1738,9 +1755,10 @@ export function buildCircuitWorld(scene, renderer, track) {
       }
       return false;
     },
-    setEnvironment(timeOfDay = 'sunset', weather = 'clear', fogObj = null) {
+    setEnvironment(timeOfDay = 'sunset', weather = 'clear', fogObj = null, smooth = false) {
       activeWeatherName = weather;
-      updateHazardVisuals();
+      activeFogObj = fogObj || activeFogObj;
+      targetTimeKey = timeOfDay;
       const tp = TIME_PRESETS[timeOfDay] || TIME_PRESETS.sunset;
       activeSunDir.copy(tp.sunDir);
       skyUniforms.uSunDir.value.copy(tp.sunDir);
@@ -1755,31 +1773,64 @@ export function buildCircuitWorld(scene, renderer, track) {
       const isRain = weather === 'rain';
       const isSnow = weather === 'snow';
       const isFog = weather === 'fog';
-      skyUniforms.uOvercast.value = isFog ? 0.92 : isRain ? 0.72 : isSnow ? 0.65 : 0.0;
+      targetRain = isRain ? 1 : 0;
+      targetSnow = isSnow ? 1 : 0;
+      targetFog = isFog ? 1 : 0;
+      targetOvercast = isFog ? 0.92 : isRain ? 0.72 : isSnow ? 0.65 : 0.0;
 
       const sunDim = isFog ? 0.35 : isRain ? 0.48 : isSnow ? 0.62 : 1.0;
       sun.color.setHex(tp.sunColor);
-      sun.intensity = tp.sunInt * sunDim;
+      targetSunInt = tp.sunInt * sunDim;
       hemi.color.setHex(tp.hemiSky);
       hemi.groundColor.setHex(tp.hemiGround);
-      hemi.intensity = tp.hemiInt * (isFog ? 0.92 : isRain ? 0.78 : isSnow ? 1.05 : 1.0);
+      targetHemiInt = tp.hemiInt * (isFog ? 0.92 : isRain ? 0.78 : isSnow ? 1.05 : 1.0);
       fillLight.color.setHex(tp.fillColor);
       fillLight.intensity = tp.fillInt;
-      renderer.toneMappingExposure = tp.exposure * (isRain ? 0.92 : isFog ? 0.96 : 1.0);
+      targetExposure = tp.exposure * (isRain ? 0.92 : isFog ? 0.96 : 1.0);
 
-      const fogCol = new THREE.Color(tp.fogColor);
-      if (isFog) fogCol.lerp(new THREE.Color(tp.nightMix > 0.5 ? 0x243145 : 0xcbd5e1), 0.72);
-      else if (isSnow) fogCol.lerp(new THREE.Color(tp.nightMix > 0.5 ? 0x2a3b55 : 0xe2e8f0), 0.65);
-      else if (isRain) fogCol.lerp(new THREE.Color(tp.nightMix > 0.5 ? 0x101c2e : 0x7b8ea6), 0.55);
+      targetFogColor.setHex(tp.fogColor);
+      if (isFog) targetFogColor.lerp(new THREE.Color(tp.nightMix > 0.5 ? 0x243145 : 0xcbd5e1), 0.72);
+      else if (isSnow) targetFogColor.lerp(new THREE.Color(tp.nightMix > 0.5 ? 0x2a3b55 : 0xe2e8f0), 0.65);
+      else if (isRain) targetFogColor.lerp(new THREE.Color(tp.nightMix > 0.5 ? 0x101c2e : 0x7b8ea6), 0.55);
+      targetFogDensity = isFog ? 0.0042 : isSnow ? 0.0016 : isRain ? 0.0011 : tp.fogDensity;
 
-      scene.background = fogCol.clone();
-      if (fogObj) {
-        fogObj.color.copy(fogCol);
-        fogObj.density = isFog ? 0.0042 : isSnow ? 0.0016 : isRain ? 0.0011 : tp.fogDensity;
+      if (!smooth) {
+        smoothRain = targetRain;
+        smoothSnow = targetSnow;
+        smoothFog = targetFog;
+        skyUniforms.uOvercast.value = targetOvercast;
+        sun.intensity = targetSunInt;
+        hemi.intensity = targetHemiInt;
+        renderer.toneMappingExposure = targetExposure;
+        scene.background = targetFogColor.clone();
+        if (activeFogObj) {
+          activeFogObj.color.copy(targetFogColor);
+          activeFogObj.density = targetFogDensity;
+        }
+        updateHazardVisuals();
       }
     },
     update(dt, carPos) {
       timeUniform.value += dt;
+      // Silky-smooth continuous weather transition (fog, overcast, rain puddles, snow drifts!)
+      const wLerp = 1 - Math.exp(-0.55 * dt);
+      smoothRain += (targetRain - smoothRain) * wLerp;
+      smoothSnow += (targetSnow - smoothSnow) * wLerp;
+      smoothFog += (targetFog - smoothFog) * wLerp;
+      skyUniforms.uOvercast.value += (targetOvercast - skyUniforms.uOvercast.value) * wLerp;
+      sun.intensity += (targetSunInt - sun.intensity) * wLerp;
+      hemi.intensity += (targetHemiInt - hemi.intensity) * wLerp;
+      renderer.toneMappingExposure += (targetExposure - renderer.toneMappingExposure) * wLerp;
+      if (scene.background && scene.background.isColor) {
+        scene.background.lerp(targetFogColor, wLerp);
+      }
+      if (activeFogObj) {
+        activeFogObj.color.lerp(targetFogColor, wLerp);
+        activeFogObj.density += (targetFogDensity - activeFogObj.density) * wLerp;
+      }
+      if (puddleInst.visible || smoothRain > 0.02 || snowDriftInst.visible || smoothSnow > 0.02) {
+        updateHazardVisuals();
+      }
       // Gentle bobbing motion for coastal sailboats
       for (let i = 0; i < boats.length; i++) {
         boats[i].rotation.z = Math.sin(timeUniform.value * 1.1 + i) * 0.06;

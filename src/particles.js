@@ -172,14 +172,22 @@ export function createParticleSystem(scene) {
   snowPoints.visible = false;
   scene.add(snowPoints);
 
-  let weather = 'clear'; // 'clear' | 'rain' | 'snow' | 'fog'
+  let weather = 'clear'; // target: 'clear' | 'rain' | 'snow' | 'fog'
+  let rainLevel = 0;     // smooth 0..1 intensity (drizzle -> heavy rain)
+  let snowLevel = 0;     // smooth 0..1 intensity (flurries -> heavy snow)
+  let instantSnap = false;
   let snowClock = 0;
   let emitAccum = 0;
 
-  function setWeather(next) {
+  function setWeather(next, immediate = false) {
     weather = ['clear', 'rain', 'snow', 'fog'].includes(next) ? next : 'clear';
-    rainLines.visible = weather === 'rain';
-    snowPoints.visible = weather === 'snow';
+    instantSnap = Boolean(immediate);
+    if (instantSnap) {
+      rainLevel = weather === 'rain' ? 1 : 0;
+      snowLevel = weather === 'snow' ? 1 : 0;
+      rainLines.visible = rainLevel > 0.01;
+      snowPoints.visible = snowLevel > 0.01;
+    }
   }
 
   return {
@@ -187,8 +195,11 @@ export function createParticleSystem(scene) {
     getWeather() {
       return weather;
     },
+    getIntensities() {
+      return { rainLevel, snowLevel };
+    },
     setRain(enabled) {
-      setWeather(enabled ? 'rain' : 'clear');
+      setWeather(enabled ? 'rain' : 'clear', true);
     },
     isRain() {
       return weather === 'rain';
@@ -276,15 +287,30 @@ export function createParticleSystem(scene) {
       smoke.update(dt, -0.8, 1.4);
       sparks.update(dt, 14.0, 0.5);
 
-      if (weather === 'rain') {
+      // Smoothly ramp rain & snow intensities (drizzle -> downpour, flurries -> heavy snow!)
+      const rampRate = 1 - Math.exp(-0.55 * dt); // silky ~3-4 second transition
+      const tRain = weather === 'rain' ? 1 : 0;
+      const tSnow = weather === 'snow' ? 1 : 0;
+      rainLevel += (tRain - rainLevel) * rampRate;
+      snowLevel += (tSnow - snowLevel) * rampRate;
+      if (Math.abs(tRain - rainLevel) < 0.005) rainLevel = tRain;
+      if (Math.abs(tSnow - snowLevel) < 0.005) snowLevel = tSnow;
+
+      rainLines.visible = rainLevel > 0.01;
+      snowPoints.visible = snowLevel > 0.01;
+
+      if (rainLevel > 0.01) {
+        const activeDrops = Math.max(12, Math.floor(RAIN_COUNT * rainLevel));
+        rainGeo.setDrawRange(0, activeDrops * 2);
+        rainMat.opacity = 0.14 + rainLevel * 0.36;
         const cx = camera.position.x;
         const cy = camera.position.y;
         const cz = camera.position.z;
-        const fall = 52 * dt;
-        const streakY = 2.6;
+        const fall = (36 + rainLevel * 22) * dt;
+        const streakY = 1.6 + rainLevel * 1.4;
         const streakZ = fwdZ * Math.min(2.8, speedAbs * 0.03);
         const streakX = fwdX * Math.min(2.8, speedAbs * 0.03);
-        for (let i = 0; i < RAIN_COUNT; i++) {
+        for (let i = 0; i < activeDrops; i++) {
           let ry = rainOffsets[i * 3 + 1] - fall;
           if (ry < -4) ry = 40;
           rainOffsets[i * 3 + 1] = ry;
@@ -298,13 +324,16 @@ export function createParticleSystem(scene) {
         rainGeo.attributes.position.needsUpdate = true;
       }
 
-      if (weather === 'snow') {
+      if (snowLevel > 0.01) {
+        const activeFlakes = Math.max(18, Math.floor(SNOW_COUNT * snowLevel));
+        snowGeo.setDrawRange(0, activeFlakes);
+        snowMat.uniforms.uOpacity.value = 0.25 + snowLevel * 0.68;
         snowClock += dt;
         const cx = camera.position.x;
         const cy = camera.position.y;
         const cz = camera.position.z;
-        const fall = 6.8 * dt;
-        for (let i = 0; i < SNOW_COUNT; i++) {
+        const fall = (4.2 + snowLevel * 3.8) * dt;
+        for (let i = 0; i < activeFlakes; i++) {
           let sy = snowOffsets[i * 3 + 1] - fall;
           if (sy < -4) sy = 44;
           snowOffsets[i * 3 + 1] = sy;

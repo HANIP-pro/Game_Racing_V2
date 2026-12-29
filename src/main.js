@@ -392,22 +392,26 @@ let playerCar = null;
 let carsLoaded = false;
 const aiTagNodes = new Map();
 
-function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig.weather) {
+function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig.weather, smooth = false) {
   gameConfig.timeOfDay = TIME_ORDER.includes(timeOfDay) ? timeOfDay : 'sunset';
   gameConfig.weather = WEATHER_ORDER.includes(weather) ? weather : 'clear';
 
-  particles.setWeather(gameConfig.weather);
-  worldBundle.setEnvironment(gameConfig.timeOfDay, gameConfig.weather, driveFog);
+  particles.setWeather(gameConfig.weather, !smooth);
+  worldBundle.setEnvironment(gameConfig.timeOfDay, gameConfig.weather, driveFog, smooth);
 
-  // Boost volumetric headlight cones + REAL long-range SpotLight at night or in dense fog!
+  // Crisp, WIDE, long-range night headlights (zero blinding bloom glare!)
   const beamOpacity =
-    gameConfig.timeOfDay === 'night' ? 0.34 :
-    gameConfig.weather === 'fog' ? 0.22 :
-    gameConfig.weather === 'rain' ? 0.12 : 0.04;
+    gameConfig.timeOfDay === 'night' ? 0.11 :
+    gameConfig.weather === 'fog' ? 0.08 :
+    gameConfig.weather === 'rain' ? 0.05 : 0.025;
   const spotIntensity =
-    gameConfig.timeOfDay === 'night' ? 58.0 :
-    gameConfig.weather === 'fog' ? 22.0 :
-    gameConfig.weather === 'rain' ? 9.5 : 0.0;
+    gameConfig.timeOfDay === 'night' ? 24.0 :
+    gameConfig.weather === 'fog' ? 12.0 :
+    gameConfig.weather === 'rain' ? 6.5 : 0.0;
+  const poolOpacity =
+    gameConfig.timeOfDay === 'night' ? 0.28 :
+    gameConfig.weather === 'fog' ? 0.16 :
+    gameConfig.weather === 'rain' ? 0.10 : 0.0;
   if (playerCar && playerCar.beams) {
     for (const b of playerCar.beams) {
       if (b.material && b.material.uniforms && b.material.uniforms.uOpacity) {
@@ -418,20 +422,38 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
   if (playerCar && playerCar.headSpot) {
     playerCar.headSpot.intensity = spotIntensity;
   }
+  if (playerCar && playerCar.roadLightPool && playerCar.roadLightPool.material) {
+    playerCar.roadLightPool.material.opacity = poolOpacity;
+  }
+
+  const isDyn = gameConfig.weatherMode === 'dynamic';
+  const mpActive = typeof mp !== 'undefined' && mp.isActive();
+  const mpLockedInGame = typeof mpActiveRace !== 'undefined' && mpActiveRace;
+  const lockTime = mpLockedInGame || (mpActive && mp.isGuest());
+  const lockWeather = isDyn || mpLockedInGame || (mpActive && mp.isGuest());
 
   btnTime.textContent = TIME_LABELS[gameConfig.timeOfDay];
-  const isDyn = gameConfig.weatherMode === 'dynamic';
+  btnTime.classList.toggle('locked', lockTime);
+  btnTime.title = lockTime
+    ? 'Waktu terkunci selama balapan Mabar (hanya Host di lobby)'
+    : 'Ganti waktu: Pagi / Siang / Sore / Malam';
+
   btnWeather.textContent = isDyn ? `Auto: ${WEATHER_LABELS[gameConfig.weather]}` : WEATHER_LABELS[gameConfig.weather];
-  btnWeather.classList.toggle('locked', isDyn);
-  btnWeather.title = isDyn
-    ? 'Cuaca Dinamis per wilayah (terkunci saat balapan — ubah di Menu Utama)'
-    : 'Ganti cuaca: Cerah / Hujan / Salju / Kabut';
+  btnWeather.classList.toggle('locked', lockWeather);
+  btnWeather.title = mpLockedInGame
+    ? 'Cuaca terkunci selama balapan Mabar'
+    : isDyn
+      ? 'Cuaca Dinamis per wilayah (terkunci saat balapan — ubah di Menu Utama)'
+      : 'Ganti cuaca: Cerah / Hujan / Salju / Kabut';
+
   document.querySelectorAll('#time-pills .pill').forEach((p) => {
     p.classList.toggle('active', p.dataset.time === gameConfig.timeOfDay);
+    p.classList.toggle('locked', mpActive && mp.isGuest());
   });
   document.querySelectorAll('#weather-pills .pill').forEach((p) => {
     const activeVal = isDyn ? 'dynamic' : gameConfig.weather;
     p.classList.toggle('active', p.dataset.weather === activeVal);
+    p.classList.toggle('locked', mpActive && mp.isGuest());
   });
 }
 
@@ -528,6 +550,7 @@ function setupGridModels() {
     bundle.root.visible = false;
     if (bundle.beams) bundle.beams.forEach((b) => (b.visible = false));
     if (bundle.headSpot) bundle.headSpot.visible = false;
+    if (bundle.roadLightPool) bundle.roadLightPool.visible = false;
     if (bundle.nosLight) bundle.nosLight.visible = false;
   }
 
@@ -535,6 +558,7 @@ function setupGridModels() {
   playerCar.root.visible = true;
   if (playerCar.beams) playerCar.beams.forEach((b) => (b.visible = appPhase !== 'menu'));
   if (playerCar.headSpot) playerCar.headSpot.visible = appPhase !== 'menu';
+  if (playerCar.roadLightPool) playerCar.roadLightPool.visible = appPhase !== 'menu';
   if (playerCar.nosLight) playerCar.nosLight.visible = true;
   scene.add(playerCar.root);
 
@@ -1389,13 +1413,30 @@ document.querySelectorAll('#diff-pills .pill').forEach((p) => {
 document.querySelectorAll('#time-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
+    if (mp.isActive() && mp.isGuest()) {
+      showToast('Hanya pembuat room (Host) yang dapat mengubah waktu');
+      return;
+    }
     applyEnvironment(p.dataset.time, gameConfig.weather);
+    if (mp.isActive() && mp.isHost()) {
+      mp.updateHostSettings({
+        raceMode: gameConfig.raceMode,
+        difficulty: gameConfig.difficulty,
+        timeOfDay: gameConfig.timeOfDay,
+        weather: gameConfig.weather,
+        weatherMode: gameConfig.weatherMode,
+      });
+    }
   });
 });
 
 document.querySelectorAll('#weather-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
+    if (mp.isActive() && mp.isGuest()) {
+      showToast('Hanya pembuat room (Host) yang dapat mengubah cuaca');
+      return;
+    }
     const val = p.dataset.weather;
     if (val === 'dynamic') {
       gameConfig.weatherMode = 'dynamic';
@@ -1404,6 +1445,15 @@ document.querySelectorAll('#weather-pills .pill').forEach((p) => {
     } else {
       gameConfig.weatherMode = 'manual';
       applyEnvironment(gameConfig.timeOfDay, val);
+    }
+    if (mp.isActive() && mp.isHost()) {
+      mp.updateHostSettings({
+        raceMode: gameConfig.raceMode,
+        difficulty: gameConfig.difficulty,
+        timeOfDay: gameConfig.timeOfDay,
+        weather: gameConfig.weather,
+        weatherMode: gameConfig.weatherMode,
+      });
     }
   });
 });
@@ -1430,11 +1480,19 @@ btnChase.addEventListener('click', () => setCameraMode('chase'));
 btnHood.addEventListener('click', () => setCameraMode('hood'));
 btnHeli.addEventListener('click', () => setCameraMode('heli'));
 btnTime.addEventListener('click', () => {
+  if (mpActiveRace || (mp.isActive() && mp.isGuest())) {
+    showToast('Waktu terkunci selama balapan Mabar');
+    return;
+  }
   const next = TIME_ORDER[(TIME_ORDER.indexOf(gameConfig.timeOfDay) + 1) % TIME_ORDER.length];
   applyEnvironment(next, gameConfig.weather);
   showToast(`Waktu: ${TIME_LABELS[next]}`);
 });
 btnWeather.addEventListener('click', () => {
+  if (mpActiveRace || (mp.isActive() && mp.isGuest())) {
+    showToast('Cuaca terkunci selama balapan Mabar');
+    return;
+  }
   if (gameConfig.weatherMode === 'dynamic') {
     showToast('Cuaca Dinamis terkunci — ubah dari Menu Utama');
     return;
@@ -1650,7 +1708,7 @@ function stepDrive(dt) {
     if (gameConfig.weatherMode === 'dynamic') {
       const regionW = resolveRegionWeather(near);
       if (regionW !== gameConfig.weather) {
-        applyEnvironment(gameConfig.timeOfDay, regionW);
+        applyEnvironment(gameConfig.timeOfDay, regionW, true); // SMOOTH gradual weather ramp!
         const bName = BIOME_LABELS[near.biome] || track.sectors[near.sector].name;
         showToast(`${bName} • Cuaca: ${WEATHER_LABELS[regionW]}`);
       }
@@ -2042,9 +2100,11 @@ function animate(now) {
     camera.lookAt(targetX, state.smoothY - 0.55, targetZ);
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = false));
     if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = false;
+    if (playerCar && playerCar.roadLightPool) playerCar.roadLightPool.visible = false;
   } else if (mode !== 'orbit' && appPhase !== 'orbit_preview') {
     if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = true));
     if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = true;
+    if (playerCar && playerCar.roadLightPool) playerCar.roadLightPool.visible = true;
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
     const shake = state.nosAmount * 0.08;

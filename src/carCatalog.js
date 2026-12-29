@@ -423,24 +423,61 @@ function attachSharedEffects(wrapper, meta, isPlayer) {
   chassisAo.position.y = 0.03;
   wrapper.add(chassisAo);
 
-  // Volumetric headlight cones + REAL long-range high-beam SpotLight (player only)
+function createRoadLightPool() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+  const grad = ctx.createRadialGradient(128, 224, 10, 128, 128, 148);
+  grad.addColorStop(0, 'rgba(255, 250, 232, 0.92)');
+  grad.addColorStop(0.45, 'rgba(232, 244, 255, 0.42)');
+  grad.addColorStop(0.78, 'rgba(210, 230, 255, 0.14)');
+  grad.addColorStop(1, 'rgba(200, 225, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const geo = new THREE.PlaneGeometry(26, 66);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, 0, 34);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    color: 0xfff8e6,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(0, 0.18, 2.0);
+  return mesh;
+}
+
+  // Volumetric headlight cones + WIDE long-range high-beam SpotLight + asphalt glow pool (player only)
   const beams = [];
   let headSpot = null;
+  let roadLightPool = null;
   if (isPlayer) {
-    for (const sx of [-0.72, 0.72]) {
-      const beam = createVolumetricBeam(62, 6.2, 0xf2f7ff, 0.055);
-      beam.position.set(sx, 0.56, 2.5);
-      beam.rotation.x = 0.055;
+    for (const sx of [-0.78, 0.78]) {
+      const beam = createVolumetricBeam(78, 11.5, 0xf8fbff, 0.05);
+      beam.position.set(sx, 0.64, 2.52);
+      beam.rotation.x = 0.045;
+      beam.rotation.y = sx > 0 ? 0.085 : -0.085; // wide dual automotive spread!
       wrapper.add(beam);
       beams.push(beam);
     }
-    headSpot = new THREE.SpotLight(0xfff4d6, 0, 195, 0.54, 0.62, 1.0);
-    headSpot.position.set(0, 1.15, 2.55);
+    headSpot = new THREE.SpotLight(0xfff6e0, 0, 190, 0.86, 0.58, 0.72);
+    headSpot.position.set(0, 1.32, 2.5);
     const spotTarget = new THREE.Object3D();
-    spotTarget.position.set(0, 0.0, 58);
+    spotTarget.position.set(0, -1.6, 68);
     wrapper.add(spotTarget);
     headSpot.target = spotTarget;
     wrapper.add(headSpot);
+
+    roadLightPool = createRoadLightPool();
+    wrapper.add(roadLightPool);
   }
 
   // Dual NOS / Turbo exhaust flame cones
@@ -460,7 +497,7 @@ function attachSharedEffects(wrapper, meta, isPlayer) {
     wrapper.add(nosLight);
   }
 
-  return { beams, headSpot, nosFlames, nosLight };
+  return { beams, headSpot, roadLightPool, nosFlames, nosLight };
 }
 
 export function loadGlbCar(carId, { isPlayer = true } = {}) {
@@ -497,7 +534,7 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
       const { frontPivots, spinGroups, tireRadius } = buildCleanWheelRig(modelRoot);
       wrapper.add(modelRoot);
 
-      const { beams, headSpot, nosFlames, nosLight } = attachSharedEffects(wrapper, meta, isPlayer);
+      const { beams, headSpot, roadLightPool, nosFlames, nosLight } = attachSharedEffects(wrapper, meta, isPlayer);
 
       return {
         meta,
@@ -508,6 +545,7 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
         brakeMats,
         beams,
         headSpot,
+        roadLightPool,
         nosFlames,
         nosLight,
         isGlb: true,

@@ -1,15 +1,16 @@
 # WORKSPACE_STATE.md — Apexia Grand Endurance 3D
 
-## Current Status (v12 — AI Tarmac Recovery, Dynamic Biome Weather Mode & Frameless Gauge HUD)
+## Current Status (v13 — Wide Glare-Free Night Headlights, Smooth Dynamic Weather, MP Locks & Exact Start/Finish Alignment)
 Live play link: **https://hanip-pro.github.io/Game_Racing_V2/**
 Repository: **https://github.com/HANIP-pro/Game_Racing_V2**
 
-Added/fixed in v12:
-- **AI Off-Road / Shoulder Recovery (`src/aiRacers.js`):** Adaptive shorter corner lookahead so AI follows tarmac curve instead of cutting dirt chords, strict asphalt lane bounds (`ROAD_WIDTH * 0.5 - 3.2`), active lateral pull-back & tangent re-alignment whenever `near.absDist > ROAD_WIDTH * 0.5 - 1.2`, and hard off-road clamp (`ROAD_WIDTH * 0.5 + 1.0`).
-- **Menu-Only Dynamic Biome Weather (`Dinamis`) (`index.html`, `src/main.js`, `styles.css`):** New 5th option `Dinamis` in Main Menu automatically switches weather by region: **Start approaching forest → `Cerah`**, **Forest entry → `Berkabut`**, **Deep forest → `Hujan`**, **Mountains → `Bersalju`**, **Beach/Coast → `Cerah`**. Locks the HUD weather button (`Auto: ...`, dashed border) during gameplay; picking any fixed weather keeps manual in-game switching unlocked.
-- **Frameless Speedometer Gauge + Relocated Race Stats (`index.html`, `styles.css`):** Removed outer box/border/backdrop from `.telemetry-wrap` leaving pure floating 240° Gauge + NOS/Turbo bar with crisp drop-shadows. Relocated `Waktu / Jarak / Lap` into a sleek compact strip beside the minimap (desktop) and cleanly below the minimap (mobile).
+Added/fixed in v13:
+- **Aligned Start/Finish Line & Gantry Arch (`src/sceneBuilder.js`):** Moved `S1 • START / FINISH` arch from `samples[3]` to `samples[0]` and placed the checkered line inside a matching rotated `THREE.Group()` (`Math.atan2(tx, tz)`) so the line and pillars align exactly.
+- **Wide, Bright, Glare-Free Night Headlights (`src/carCatalog.js`, `src/main.js`):** Upgraded dual volumetric beams (`78 m × 11.5 m`, outward automotive spread `±0.085 rad`), tuned wide `SpotLight` (`distance: 190 m`, `angle: 0.86 rad`, `decay: 0.72`, `intensity: 24` at night), and added a soft asphalt illumination pool (`26 m × 66 m` additive texture) that lights up every lane clearly even on `Rendah` graphics with zero blinding bloom glare.
+- **Smooth Gradual Weather Transitions (`src/particles.js`, `src/sceneBuilder.js`, `src/main.js`):** Continuous `rainLevel`, `snowLevel`, and `fog` density ramps (`setDrawRange` for drizzle→downpour & flurries→heavy snow, smooth puddle/snow opacity fade, smooth sky overcast & fog density lerp) when crossing biomes in `Dinamis` mode.
+- **Multiplayer Time & Weather Locks (`src/main.js`):** In Mabar mode, only the **Host** can change `Waktu` & `Cuaca` inside the lobby before starting; during an active MP race, both `Waktu` & `Cuaca` are locked for Host and Guests.
 
 ## Verification
 - `ui_audit.py --strict --json`: **`{"passed": true, "issues": []}`**.
-- Playwright QA (`1280×720` menu + dynamic start/forest/deep-forest/mountain/beach transitions + frameless gauge; mobile `375×812` frameless layout): **`clear → fog → rain → snow → clear`, `0` errors, `0` overlaps**.
+- Playwright WebGL QA (`1280×720` Start/Finish alignment, crisp glare-free wide night headlights, night rain smooth drizzle ramp): **`0` console errors**.
 - Pushed to `main` (GitHub Pages live).
