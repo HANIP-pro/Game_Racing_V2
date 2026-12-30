@@ -320,7 +320,13 @@ function upgradeMaterialPBR(mesh, isPlayer) {
     n.includes('rain')
   ) {
     const cloned = src.clone();
-    cloned.emissiveIntensity = n.includes('brake') || n.includes('rain') ? 1.15 : 2.1;
+    if (n.includes('emissive_cluster')) {
+      cloned.emissiveIntensity = 1.45;
+    } else if (n.includes('brake') || n.includes('rain')) {
+      cloned.emissiveIntensity = 1.15;
+    } else {
+      cloned.emissiveIntensity = 2.1;
+    }
     return cloned;
   }
 
@@ -502,7 +508,8 @@ function createRoadLightPool() {
 
 export function loadGlbCar(carId, { isPlayer = true } = {}) {
   const meta = getCarMeta(carId);
-  const modelUrl = meta.model || `./assets/models/${meta.id}.glb`;
+  const rawUrl = meta.model || `./assets/models/${meta.id}.glb`;
+  const modelUrl = rawUrl.includes('?') ? rawUrl : `${rawUrl}?v=23`;
   return loader
     .loadAsync(modelUrl)
     .then((gltf) => {
@@ -519,6 +526,7 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
       }
 
       const brakeMats = [];
+      const glassMats = [];
       modelRoot.traverse((obj) => {
         if (obj.isMesh) {
           obj.castShadow = true;
@@ -528,8 +536,29 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
           if (mn.includes('brake') || mn.includes('rain')) {
             brakeMats.push(obj.material);
           }
+          if (mn.includes('glass')) {
+            glassMats.push({ mat: obj.material, baseOpacity: obj.material.opacity });
+          }
         }
       });
+
+      // Extract exact interior cockpit camera eye position & steering wheel node from Blender GLB
+      modelRoot.updateMatrixWorld(true);
+      const cockpitCamNode = modelRoot.getObjectByName('cockpit_cam');
+      const cockpitOffset = new THREE.Vector3(0, 1.24, -0.11);
+      if (cockpitCamNode) {
+        cockpitCamNode.getWorldPosition(cockpitOffset);
+      } else {
+        const seatNode = modelRoot.getObjectByName('seat_l_head') || modelRoot.getObjectByName('seat_head');
+        if (seatNode) {
+          seatNode.getWorldPosition(cockpitOffset);
+          cockpitOffset.y += 0.07;
+          cockpitOffset.z += 0.24;
+        }
+      }
+
+      const steerWheel = modelRoot.getObjectByName('steer_wheel') || null;
+      const steerWheelBaseRotZ = steerWheel ? steerWheel.rotation.z : 0;
 
       const { frontPivots, spinGroups, tireRadius } = buildCleanWheelRig(modelRoot);
       wrapper.add(modelRoot);
@@ -543,15 +572,24 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
         frontPivots,
         wheelMeshes: spinGroups,
         brakeMats,
+        glassMats,
+        cockpitOffset,
+        steerWheel,
         beams,
         headSpot,
         roadLightPool,
         nosFlames,
         nosLight,
         isGlb: true,
+        setCockpitMode(inCockpit) {
+          for (const g of glassMats) {
+            g.mat.opacity = inCockpit ? Math.min(g.baseOpacity, 0.14) : g.baseOpacity;
+          }
+        },
         setState(steerAngle, wheelSpinAngle, braking, _speedNorm = 0, nosActive = false, time = 0) {
           for (const p of frontPivots) p.rotation.y = steerAngle;
           for (const w of spinGroups) w.rotation.x = wheelSpinAngle;
+          if (steerWheel) steerWheel.rotation.z = steerWheelBaseRotZ - steerAngle * 1.9;
           const bIntensity = braking ? 5.2 : 1.1;
           for (const m of brakeMats) m.emissiveIntensity = bIntensity;
           const flicker = 0.85 + Math.sin(time * 58) * 0.15 + Math.cos(time * 93) * 0.12;
@@ -578,6 +616,8 @@ export function loadGlbCar(carId, { isPlayer = true } = {}) {
         meta,
         ...proc,
         tireRadius: 0.36,
+        cockpitOffset: new THREE.Vector3(0, 1.24, -0.10),
+        setCockpitMode() {},
         nosFlames,
         nosLight,
         isGlb: false,

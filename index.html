@@ -6,7 +6,7 @@
   <meta name="description" content="Apexia Grand Endurance 3D — Game balap web lokal dengan 5 mobil 3D GLB, NOS/Turbo, lawan AI, dan sirkuit multi-biome 30 km." />
   <title>Apexia Grand Endurance 3D — Racing Game</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=23" />
   <script src="./vendor/peerjs/peerjs.min.js" defer></script>
   <script type="importmap">
     {
@@ -45,6 +45,7 @@
 
         <nav class="controls-strip glass" aria-label="Kontrol Kamera dan Permainan">
           <button type="button" class="btn active" id="cam-chase">Chase</button>
+          <button type="button" class="btn" id="cam-cockpit">Cockpit</button>
           <button type="button" class="btn" id="cam-hood">Hood</button>
           <button type="button" class="btn" id="cam-heli">Heli</button>
           <button type="button" class="btn btn-blue" id="mode-orbit">Orbit</button>
@@ -304,6 +305,7 @@
 
         <!-- Offline Create / Join Controls -->
         <div id="mp-setup-view" class="mp-section">
+          <div class="mp-hint-box">Saat membuat room, kamu bisa langsung mengatur <strong>Sirkuit (Map), Mode, Transmisi, AI, Waktu &amp; Cuaca</strong> dari dalam room. Semua pemain otomatis mengikuti setelan Host (kecuali Grafis).</div>
           <button type="button" class="modal-btn primary" id="mp-create-btn">Buat Room Baru (Jadi Host)</button>
           <div class="mp-divider"><span>atau gabung room teman</span></div>
           <div class="mp-join-row">
@@ -320,6 +322,64 @@
               <strong id="mp-room-code">-----</strong>
             </div>
             <button type="button" class="btn btn-accent" id="mp-copy-link">Salin Link</button>
+          </div>
+
+          <!-- Room Settings (Editable by Host, Read-Only for Guest — Synced Except Graphics!) -->
+          <div class="mp-settings-box" id="mp-settings-box">
+            <div class="mp-settings-head">
+              <span class="mp-code-label">SETELAN ROOM</span>
+              <span class="mp-settings-note" id="mp-settings-note">Mengikuti Host (kecuali Grafis)</span>
+            </div>
+            <div class="mp-settings-grid" id="mp-host-settings-grid">
+              <label class="mp-sel-field span-2">
+                <span>SIRKUIT (MAP)</span>
+                <select id="mp-map-select"></select>
+              </label>
+              <label class="mp-sel-field">
+                <span>MODE</span>
+                <select id="mp-mode-select">
+                  <option value="sprint">Sprint</option>
+                  <option value="race1">1 Lap</option>
+                  <option value="free">Free Drive</option>
+                </select>
+              </label>
+              <label class="mp-sel-field">
+                <span>TRANSMISI</span>
+                <select id="mp-trans-select">
+                  <option value="auto">Otomatis (Matic)</option>
+                  <option value="manual">Manual (Q/E)</option>
+                </select>
+              </label>
+              <label class="mp-sel-field">
+                <span>KESULITAN AI</span>
+                <select id="mp-diff-select">
+                  <option value="easy">Santai</option>
+                  <option value="pro">Pro</option>
+                  <option value="extreme">Ekstrem</option>
+                </select>
+              </label>
+              <label class="mp-sel-field">
+                <span>WAKTU</span>
+                <select id="mp-time-select">
+                  <option value="dynamic">Dinamis (Auto)</option>
+                  <option value="morning">Pagi</option>
+                  <option value="noon">Siang</option>
+                  <option value="sunset">Sore</option>
+                  <option value="night">Malam</option>
+                </select>
+              </label>
+              <label class="mp-sel-field span-2">
+                <span>CUACA</span>
+                <select id="mp-weather-select">
+                  <option value="dynamic">Dinamis (Per Wilayah)</option>
+                  <option value="clear">Cerah</option>
+                  <option value="rain">Hujan</option>
+                  <option value="snow">Salju</option>
+                  <option value="fog">Kabut</option>
+                </select>
+              </label>
+            </div>
+            <div class="mp-guest-summary hidden" id="mp-guest-summary"></div>
           </div>
 
           <label class="mp-check" id="mp-fill-ai-wrap">
@@ -350,7 +410,7 @@
           <div><kbd>Shift</kbd> / <kbd>N</kbd></div><div>NOS / Turbo Boost (hingga 450 km/j)</div>
           <div><kbd>Q</kbd> / <kbd>E</kbd></div><div>Turun / Naik Gigi (Mode Manual)</div>
           <div><kbd>Space</kbd></div><div>Rem Tangan / Drift (mengisi ulang NOS)</div>
-          <div><kbd>C</kbd></div><div>Ganti Kamera (Chase / Hood / Heli)</div>
+          <div><kbd>C</kbd></div><div>Ganti Kamera (Chase / Cockpit / Hood / Heli)</div>
           <div><kbd>R</kbd></div><div>Ulang Balap / Reset Mobil</div>
           <div><kbd>ESC</kbd> / <kbd>P</kbd></div><div>Jeda / Kembali ke Menu</div>
         </div>
@@ -424,6 +484,6 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=22"></script>
+  <script type="module" src="./src/main.js?v=23"></script>
 </body>
 </html>

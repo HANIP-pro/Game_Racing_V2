@@ -16,13 +16,13 @@ import {
   MAX_SPEED_MS,
 } from './trackData.js?v=20';
 import { buildCircuitWorld } from './sceneBuilder.js?v=21';
-import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=21';
+import { CARS, getCarMeta, loadCarCatalog, loadGlbCar } from './carCatalog.js?v=23';
 import { MAPS, getMapMeta, loadMapCatalog } from './mapCatalog.js?v=21';
 import { createAiController, DIFFICULTY_CFG } from './aiRacers.js';
 import { createSoundEngine } from './audio.js?v=22';
 import { createParticleSystem } from './particles.js?v=20';
 import { createPostFX } from './postfx.js?v=20';
-import { createMultiplayerManager, normalizeRoomCode } from './netMultiplayer.js';
+import { createMultiplayerManager, normalizeRoomCode } from './netMultiplayer.js?v=23';
 
 const TIME_LABELS = { morning: 'Pagi', noon: 'Siang', sunset: 'Sore', night: 'Malam' };
 const TIME_ORDER = ['morning', 'noon', 'sunset', 'night'];
@@ -96,6 +96,7 @@ const hudLap = document.getElementById('hud-lap');
 
 const btnOrbit = document.getElementById('mode-orbit');
 const btnChase = document.getElementById('cam-chase');
+const btnCockpit = document.getElementById('cam-cockpit');
 const btnHood = document.getElementById('cam-hood');
 const btnHeli = document.getElementById('cam-heli');
 const btnTime = document.getElementById('btn-time');
@@ -133,6 +134,15 @@ const mpLobbyView = document.getElementById('mp-lobby-view');
 const mpRoomCodeEl = document.getElementById('mp-room-code');
 const mpFillAiWrap = document.getElementById('mp-fill-ai-wrap');
 const mpFillAiChk = document.getElementById('mp-fill-ai');
+const mpHostSettingsGrid = document.getElementById('mp-host-settings-grid');
+const mpGuestSummary = document.getElementById('mp-guest-summary');
+const mpSettingsNote = document.getElementById('mp-settings-note');
+const mpMapSelect = document.getElementById('mp-map-select');
+const mpModeSelect = document.getElementById('mp-mode-select');
+const mpTransSelect = document.getElementById('mp-trans-select');
+const mpDiffSelect = document.getElementById('mp-diff-select');
+const mpTimeSelect = document.getElementById('mp-time-select');
+const mpWeatherSelect = document.getElementById('mp-weather-select');
 const mpPlayersList = document.getElementById('mp-players-list');
 const mpStartBtn = document.getElementById('mp-start-btn');
 const mpStatusEl = document.getElementById('mp-status');
@@ -494,14 +504,23 @@ function applyEnvironment(timeOfDay = gameConfig.timeOfDay, weather = gameConfig
 function applyTransmission(next) {
   gameConfig.transmission = next === 'manual' ? 'manual' : 'auto';
   saveSettings();
+  const mpActive = typeof mp !== 'undefined' && mp.isActive();
+  const mpLockedInGame = typeof mpActiveRace !== 'undefined' && mpActiveRace;
+  const lockTrans = mpLockedInGame || (mpActive && mp.isGuest());
+
   btnGearMode.textContent = gameConfig.transmission === 'manual' ? 'Manual' : 'Matic';
   btnGearMode.classList.toggle('active', gameConfig.transmission === 'manual');
+  btnGearMode.classList.toggle('locked', lockTrans);
+  btnGearMode.title = lockTrans
+    ? 'Transmisi mengikuti setelan Host selama Mabar'
+    : 'Ganti transmisi: Matic / Manual (G)';
   hudTransTag.textContent = gameConfig.transmission === 'manual' ? 'MT' : 'AT';
   hudTransTag.classList.toggle('manual', gameConfig.transmission === 'manual');
   touchGearDown.classList.toggle('hidden', gameConfig.transmission !== 'manual');
   touchGearUp.classList.toggle('hidden', gameConfig.transmission !== 'manual');
   document.querySelectorAll('#trans-pills .pill').forEach((p) => {
     p.classList.toggle('active', p.dataset.trans === gameConfig.transmission);
+    p.classList.toggle('locked', mpActive && mp.isGuest());
   });
   if (gameConfig.transmission === 'auto') {
     state.gear = autoSpeedToGear(Math.abs(state.speed) * 3.6);
@@ -512,6 +531,7 @@ function applyTransmission(next) {
 
 function buildMapSelectionUI() {
   mapPillsEl.innerHTML = '';
+  if (mpMapSelect) mpMapSelect.innerHTML = '';
   const activeMap = getMapMeta(track.mapId);
   gameConfig.mapId = activeMap.id;
   for (const m of MAPS) {
@@ -522,6 +542,14 @@ function buildMapSelectionUI() {
     btn.addEventListener('click', () => {
       sound.unlock();
       if (m.id === track.mapId) return;
+      if (typeof mp !== 'undefined' && mp.isActive() && mp.isGuest()) {
+        showToast('Hanya pembuat room (Host) yang dapat mengganti sirkuit');
+        return;
+      }
+      if (typeof mp !== 'undefined' && mp.isActive() && mp.isHost()) {
+        switchHostRoomMap(m.id);
+        return;
+      }
       saveSettings();
       localStorage.setItem('apexia_map', m.id);
       const nextUrl = new URL(window.location.href);
@@ -529,6 +557,14 @@ function buildMapSelectionUI() {
       window.location.href = nextUrl.toString();
     });
     mapPillsEl.appendChild(btn);
+
+    if (mpMapSelect) {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = `${m.name} (${m.tag})`;
+      opt.selected = m.id === track.mapId;
+      mpMapSelect.appendChild(opt);
+    }
   }
   menuTrackInfo.textContent = `${activeMap.name} • ${track.totalKm.toFixed(1)} km • ${CARS.length} mobil 3D GLB • NOS • Lawan AI`;
 }
@@ -687,6 +723,7 @@ async function initCatalogsAndCars() {
   carsLoaded = true;
   setupGridModels();
   loadingPill.classList.add('done');
+  tryResumeMultiplayerAfterMapSwitch();
 }
 
 // =============================================================================
@@ -772,6 +809,10 @@ window.addEventListener('keydown', (e) => {
   } else if (!e.repeat && (e.code === 'KeyQ' || e.code === 'Comma' || e.code === 'BracketLeft')) {
     if (appPhase === 'racing') shiftGear(-1);
   } else if (e.code === 'KeyG' && appPhase === 'racing') {
+    if (mpActiveRace) {
+      showToast('Transmisi mengikuti setelan Host selama Mabar');
+      return;
+    }
     applyTransmission(gameConfig.transmission === 'manual' ? 'auto' : 'manual');
     showToast(`Transmisi: ${gameConfig.transmission === 'manual' ? 'Manual (Q/E)' : 'Otomatis (Matic)'}`);
   } else if (e.code === 'Escape' || e.code === 'KeyP') {
@@ -794,7 +835,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyF') {
     toggleFullscreen();
   } else if (e.code === 'KeyC' && appPhase === 'racing') {
-    const order = ['chase', 'hood', 'heli'];
+    const order = ['chase', 'cockpit', 'hood', 'heli'];
     setCameraMode(order[(order.indexOf(camMode) + 1) % order.length]);
   } else if (e.code === 'KeyM' && appPhase === 'racing') {
     setMode(mode === 'orbit' ? 'drive' : 'orbit');
@@ -948,6 +989,7 @@ function openOrbitPreview() {
 
   // Remote multiplayer car entities (peerId -> { id, name, carId, accent, model, tag, x,y,z,yaw,pitch,roll, tx,ty,tz,tyaw,tpitch,troll, speed, steer, braking, nosActive, wheelSpin, totalProgress, finished, finishTime })
   const remotePeers = new Map();
+  const mpFinishResults = new Map(); // id -> { id, name, accent, finishTime, totalProgress, finished }
   const MP_GRID_SLOTS = [
     { lat: -5.4, dist: 0 },
     { lat: 5.4, dist: 0 },
@@ -957,6 +999,216 @@ function openOrbitPreview() {
   ];
   let mpAiSyncTick = 0;
   let mpActiveRace = false;
+  let mpSwitchingMap = false;
+
+  function collectHostSettings() {
+    // Syncs ALL room settings EXCEPT graphics (kept strictly per-player!)
+    return {
+      mapId: track.mapId,
+      raceMode: gameConfig.raceMode,
+      difficulty: gameConfig.difficulty,
+      transmission: gameConfig.transmission,
+      timeOfDay: gameConfig.timeOfDay,
+      timeMode: gameConfig.timeMode,
+      weather: gameConfig.weather,
+      weatherMode: gameConfig.weatherMode,
+    };
+  }
+
+  function applySyncedRoomSettings(s) {
+    if (!s) return;
+    if (s.raceMode && ['sprint', 'race1', 'free'].includes(s.raceMode)) {
+      gameConfig.raceMode = s.raceMode;
+    }
+    if (s.difficulty && ['easy', 'pro', 'extreme'].includes(s.difficulty)) {
+      gameConfig.difficulty = s.difficulty;
+    }
+    if (s.timeMode && ['manual', 'dynamic'].includes(s.timeMode)) {
+      gameConfig.timeMode = s.timeMode;
+    }
+    if (s.weatherMode && ['manual', 'dynamic'].includes(s.weatherMode)) {
+      gameConfig.weatherMode = s.weatherMode;
+    }
+    if (s.transmission && ['auto', 'manual'].includes(s.transmission)) {
+      applyTransmission(s.transmission);
+    }
+    applyEnvironment(
+      s.timeOfDay || gameConfig.timeOfDay,
+      s.weather || gameConfig.weather
+    );
+    document.querySelectorAll('#mode-pills .pill').forEach((x) => x.classList.toggle('active', x.dataset.mode === gameConfig.raceMode));
+    document.querySelectorAll('#diff-pills .pill').forEach((x) => x.classList.toggle('active', x.dataset.diff === gameConfig.difficulty));
+    updateMenuCarUI();
+  }
+
+  function renderMpRoomSettingsUI(info) {
+    const isHost = info.role === 'host';
+    const s = isHost ? collectHostSettings() : (info.settings || collectHostSettings());
+    mpHostSettingsGrid.classList.toggle('hidden', !isHost);
+    mpGuestSummary.classList.toggle('hidden', isHost);
+    mpSettingsNote.textContent = isHost
+      ? 'Semua pemain ikut (kecuali Grafis)'
+      : 'Mengikuti Host • Grafis masing-masing';
+
+    if (isHost) {
+      if (mpMapSelect) mpMapSelect.value = track.mapId;
+      if (mpModeSelect) mpModeSelect.value = s.raceMode;
+      if (mpTransSelect) mpTransSelect.value = s.transmission;
+      if (mpDiffSelect) mpDiffSelect.value = s.difficulty;
+      if (mpTimeSelect) mpTimeSelect.value = s.timeMode === 'dynamic' ? 'dynamic' : s.timeOfDay;
+      if (mpWeatherSelect) mpWeatherSelect.value = s.weatherMode === 'dynamic' ? 'dynamic' : s.weather;
+    } else {
+      const mMeta = getMapMeta(s.mapId || track.mapId);
+      const modeLbl = s.raceMode === 'sprint' ? 'Sprint' : s.raceMode === 'race1' ? '1 Lap' : 'Free Drive';
+      const transLbl = s.transmission === 'manual' ? 'Manual' : 'Matic';
+      const diffLbl = (DIFFICULTY_CFG[s.difficulty] || DIFFICULTY_CFG.pro).label;
+      const timeLbl = s.timeMode === 'dynamic' ? 'Waktu Dinamis' : (TIME_LABELS[s.timeOfDay] || s.timeOfDay);
+      const weatherLbl = s.weatherMode === 'dynamic' ? 'Cuaca Dinamis' : (WEATHER_LABELS[s.weather] || s.weather);
+      mpGuestSummary.innerHTML = [
+        `🗺 ${mMeta.name}`,
+        `🏁 ${modeLbl}`,
+        `⚙ ${transLbl}`,
+        `🤖 AI ${diffLbl}`,
+        `☀ ${timeLbl}`,
+        `🌧 ${weatherLbl}`,
+      ].map((t) => `<span class="mp-guest-pill">${t}</span>`).join('');
+    }
+  }
+
+  function redirectWithMpResume(resumeObj, targetMapId) {
+    if (mpSwitchingMap) return;
+    mpSwitchingMap = true;
+    saveSettings();
+    localStorage.setItem('apexia_map', targetMapId);
+    try {
+      sessionStorage.setItem('apexia_mp_resume', JSON.stringify({ ...resumeObj, mapId: targetMapId }));
+    } catch {}
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('map', targetMapId);
+    nextUrl.searchParams.delete('room');
+    window.location.href = nextUrl.toString();
+  }
+
+  function switchHostRoomMap(newMapId) {
+    if (!mp.isHost() || newMapId === track.mapId) return;
+    const roomCode = mp.getRoomCode();
+    const nextSettings = { ...collectHostSettings(), mapId: newMapId };
+    showToast('Mengganti sirkuit untuk semua pemain...');
+    mp.hostBroadcastMapSwitch(newMapId, nextSettings);
+    setTimeout(() => {
+      redirectWithMpResume({
+        role: 'host',
+        roomCode,
+        name: getMyPlayerName(),
+        carId: gameConfig.carId,
+        settings: nextSettings,
+        fillAi: mpFillAiChk.checked,
+      }, newMapId);
+    }, 180);
+  }
+
+  async function tryResumeMultiplayerAfterMapSwitch() {
+    let raw = null;
+    try {
+      raw = sessionStorage.getItem('apexia_mp_resume');
+      if (raw) sessionStorage.removeItem('apexia_mp_resume');
+    } catch {}
+    if (!raw) return;
+
+    let info = null;
+    try { info = JSON.parse(raw); } catch {}
+    if (!info || !info.roomCode) return;
+
+    mpModal.classList.remove('hidden');
+    if (info.name) {
+      mpNameInput.value = info.name;
+      localStorage.setItem('apexia_name', info.name);
+    }
+
+    if (info.role === 'host') {
+      if (info.settings) applySyncedRoomSettings(info.settings);
+      if (typeof info.fillAi === 'boolean') mpFillAiChk.checked = info.fillAi;
+      try {
+        await mp.createRoom({
+          name: info.name || getMyPlayerName(),
+          carId: info.carId || gameConfig.carId,
+          settings: collectHostSettings(),
+          fillAi: mpFillAiChk.checked,
+          preferredCode: info.roomCode,
+        });
+        showToast(`Sirkuit diganti ke ${getMapMeta(track.mapId).name} — menunggu teman masuk lagi`);
+      } catch {
+        showToast('Gagal membuka ulang room setelah ganti sirkuit');
+      }
+      return;
+    }
+
+    if (info.role === 'guest') {
+      showToast(`Memuat ${getMapMeta(track.mapId).name} & masuk kembali ke room ${info.roomCode}...`);
+      for (let attempt = 0; attempt < 8; attempt++) {
+        try {
+          await mp.joinRoom({
+            code: info.roomCode,
+            name: info.name || getMyPlayerName(),
+            carId: info.carId || gameConfig.carId,
+          });
+          showToast(`Berhasil tersambung ke Room ${info.roomCode}!`);
+          return;
+        } catch {
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+      }
+      showToast(`Gagal masuk ulang ke Room ${info.roomCode}. Coba tekan Gabung.`);
+      mpCodeInput.value = info.roomCode;
+    }
+  }
+
+  function recordFinishEntry(entry) {
+    if (!entry || !entry.id) return;
+    const ft = Number(entry.finishTime);
+    if (!Number.isFinite(ft) || ft <= 0) return;
+    const existing = mpFinishResults.get(entry.id);
+    if (!existing || ft < existing.finishTime) {
+      mpFinishResults.set(entry.id, {
+        id: entry.id,
+        name: entry.name || existing?.name || 'Pemain',
+        accent: entry.accent || existing?.accent || '#38bdf8',
+        finishTime: ft,
+        totalProgress: entry.totalProgress ?? existing?.totalProgress ?? getFinishProgress(),
+        finished: true,
+      });
+    }
+    const rp = remotePeers.get(entry.id);
+    if (rp) {
+      rp.finished = true;
+      rp.finishTime = mpFinishResults.get(entry.id).finishTime;
+      rp.totalProgress = Math.max(rp.totalProgress || 0, entry.totalProgress || 0);
+    }
+    const aiRacer = aiCtrl.racers.find((r) => r.id === entry.id);
+    if (aiRacer) {
+      aiRacer.finished = true;
+      aiRacer.finishTime = mpFinishResults.get(entry.id).finishTime;
+    }
+  }
+
+  function buildAuthoritativeResultsList() {
+    const list = [];
+    for (const r of mpFinishResults.values()) list.push({ ...r });
+    for (const r of aiCtrl.racers) {
+      if (r.finished && r.finishTime > 0 && !mpFinishResults.has(r.id)) {
+        list.push({
+          id: r.id,
+          name: `${r.name} [AI]`,
+          accent: r.accent,
+          finishTime: r.finishTime,
+          totalProgress: r.totalProgress,
+          finished: true,
+        });
+      }
+    }
+    list.sort((a, b) => a.finishTime - b.finishTime);
+    return list;
+  }
 
   const mp = createMultiplayerManager({
     onStatus(msg, kind) {
@@ -982,23 +1234,49 @@ function openOrbitPreview() {
         mpPlayersList.appendChild(row);
       }
 
-      // Sync guest menu settings visually from host
+      if (inRoom) renderMpRoomSettingsUI(info);
+
+      // Sync ALL guest settings from Host (except Graphics!) and auto-switch Map if different!
       if (info.role === 'guest' && info.settings) {
-        gameConfig.raceMode = info.settings.raceMode || gameConfig.raceMode;
-        gameConfig.difficulty = info.settings.difficulty || gameConfig.difficulty;
-        applyEnvironment(info.settings.timeOfDay || gameConfig.timeOfDay, info.settings.weather || gameConfig.weather);
-        document.querySelectorAll('#mode-pills .pill').forEach((x) => x.classList.toggle('active', x.dataset.mode === gameConfig.raceMode));
-        document.querySelectorAll('#diff-pills .pill').forEach((x) => x.classList.toggle('active', x.dataset.diff === gameConfig.difficulty));
-        updateMenuCarUI();
+        applySyncedRoomSettings(info.settings);
+        if (info.settings.mapId && info.settings.mapId !== track.mapId && !mpSwitchingMap) {
+          showToast(`Sirkuit room adalah ${getMapMeta(info.settings.mapId).name} — memuat otomatis...`);
+          redirectWithMpResume({
+            role: 'guest',
+            roomCode: info.roomCode || mp.getRoomCode(),
+            name: getMyPlayerName(),
+            carId: gameConfig.carId,
+          }, info.settings.mapId);
+        }
+      }
+    },
+    onMapSwitch(msg) {
+      if (mp.isHost() || !msg?.mapId) return;
+      if (msg.mapId !== track.mapId) {
+        if (msg.settings) applySyncedRoomSettings(msg.settings);
+        showToast(`Host mengganti sirkuit ke ${getMapMeta(msg.mapId).name} — memuat...`);
+        redirectWithMpResume({
+          role: 'guest',
+          roomCode: msg.roomCode || mp.getRoomCode(),
+          name: getMyPlayerName(),
+          carId: gameConfig.carId,
+        }, msg.mapId);
       }
     },
     onRaceStart(payload) {
       mpModal.classList.add('hidden');
       if (payload.settings) {
-        gameConfig.raceMode = payload.settings.raceMode || 'sprint';
-        gameConfig.difficulty = payload.settings.difficulty || 'pro';
-        if (payload.settings.weatherMode) gameConfig.weatherMode = payload.settings.weatherMode;
-        applyEnvironment(payload.settings.timeOfDay || 'sunset', payload.settings.weather || 'clear');
+        if (payload.settings.mapId && payload.settings.mapId !== track.mapId && !mpSwitchingMap) {
+          showToast(`Menyamakan sirkuit ke ${getMapMeta(payload.settings.mapId).name}...`);
+          redirectWithMpResume({
+            role: 'guest',
+            roomCode: mp.getRoomCode(),
+            name: getMyPlayerName(),
+            carId: gameConfig.carId,
+          }, payload.settings.mapId);
+          return;
+        }
+        applySyncedRoomSettings(payload.settings);
       }
       beginRaceInternal({ isMultiplayer: true, mpPayload: payload });
     },
@@ -1011,12 +1289,41 @@ function openOrbitPreview() {
       rp.steer = data.steer || 0;
       rp.braking = Boolean(data.braking);
       rp.nosActive = Boolean(data.nosActive);
-      rp.totalProgress = data.totalProgress || 0;
-      rp.finished = Boolean(data.finished);
-      rp.finishTime = data.finishTime || 0;
+      rp.totalProgress = Math.max(rp.totalProgress || 0, data.totalProgress || 0);
+      if (data.finished && data.finishTime > 0) {
+        recordFinishEntry({
+          id: data.id,
+          name: rp.name,
+          accent: rp.accent,
+          finishTime: data.finishTime,
+          totalProgress: rp.totalProgress,
+        });
+        if (mp.isHost()) mp.hostSendResults(buildAuthoritativeResultsList());
+        if (appPhase === 'finished') renderFinishModal();
+      }
+    },
+    onPlayerFinished(data) {
+      const rp = remotePeers.get(data.id);
+      recordFinishEntry({
+        id: data.id,
+        name: data.name || rp?.name || 'Pemain',
+        accent: data.accent || rp?.accent || '#38bdf8',
+        finishTime: data.finishTime,
+        totalProgress: data.totalProgress,
+      });
+      if (mp.isHost()) mp.hostSendResults(buildAuthoritativeResultsList());
+      if (appPhase === 'finished') renderFinishModal();
+    },
+    onResultsSync(results) {
+      if (!Array.isArray(results)) return;
+      for (const entry of results) {
+        recordFinishEntry(entry);
+      }
+      if (appPhase === 'finished') renderFinishModal();
     },
     onAiSync(aiStates) {
       if (mp.isHost() || !Array.isArray(aiStates)) return;
+      let anyFinishedChanged = false;
       for (const s of aiStates) {
         const r = aiCtrl.racers.find((x) => x.id === s.id);
         if (!r) continue;
@@ -1030,15 +1337,18 @@ function openOrbitPreview() {
         r.braking = Boolean(s.braking);
         r.nosActive = Boolean(s.nosActive);
         r.totalProgress = s.totalProgress || 0;
+        if (s.finished && !r.finished) anyFinishedChanged = true;
         r.finished = Boolean(s.finished);
         r.finishTime = s.finishTime || 0;
       }
+      if (anyFinishedChanged && appPhase === 'finished') renderFinishModal();
     },
     onPeerLeft(peerId) {
       removeRemotePeer(peerId);
       showToast('Seorang pemain keluar dari room');
     },
     onHostDisconnected() {
+      if (mpSwitchingMap) return;
       clearRemotePeers();
       mpActiveRace = false;
       showToast('Host keluar dari room — kembali ke menu');
@@ -1127,13 +1437,7 @@ function openOrbitPreview() {
     mp.createRoom({
       name: getMyPlayerName(),
       carId: gameConfig.carId,
-      settings: {
-        raceMode: gameConfig.raceMode,
-        difficulty: gameConfig.difficulty,
-        timeOfDay: gameConfig.timeOfDay,
-        weather: gameConfig.weather,
-        weatherMode: gameConfig.weatherMode,
-      },
+      settings: collectHostSettings(),
       fillAi: mpFillAiChk.checked,
     }).catch(() => {});
   });
@@ -1146,13 +1450,64 @@ function openOrbitPreview() {
     }).catch(() => {});
   });
   mpFillAiChk.addEventListener('change', () => {
-    if (mp.isHost()) mp.updateHostSettings(null, mpFillAiChk.checked);
+    if (mp.isHost()) mp.updateHostSettings(collectHostSettings(), mpFillAiChk.checked);
   });
+
+  // Wire Host Room Settings controls directly inside #mp-lobby-view!
+  mpMapSelect?.addEventListener('change', () => {
+    if (!mp.isHost()) return;
+    switchHostRoomMap(mpMapSelect.value);
+  });
+  mpModeSelect?.addEventListener('change', () => {
+    if (!mp.isHost()) return;
+    gameConfig.raceMode = mpModeSelect.value;
+    saveSettings();
+    document.querySelectorAll('#mode-pills .pill').forEach((x) => x.classList.toggle('active', x.dataset.mode === gameConfig.raceMode));
+    updateMenuCarUI();
+    mp.updateHostSettings(collectHostSettings());
+  });
+  mpTransSelect?.addEventListener('change', () => {
+    if (!mp.isHost()) return;
+    applyTransmission(mpTransSelect.value);
+    mp.updateHostSettings(collectHostSettings());
+  });
+  mpDiffSelect?.addEventListener('change', () => {
+    if (!mp.isHost()) return;
+    gameConfig.difficulty = mpDiffSelect.value;
+    saveSettings();
+    document.querySelectorAll('#diff-pills .pill').forEach((x) => x.classList.toggle('active', x.dataset.diff === gameConfig.difficulty));
+    mp.updateHostSettings(collectHostSettings());
+  });
+  mpTimeSelect?.addEventListener('change', () => {
+    if (!mp.isHost()) return;
+    const v = mpTimeSelect.value;
+    if (v === 'dynamic') {
+      gameConfig.timeMode = 'dynamic';
+      applyEnvironment(gameConfig.timeOfDay, gameConfig.weather, true);
+    } else {
+      gameConfig.timeMode = 'manual';
+      applyEnvironment(v, gameConfig.weather);
+    }
+    mp.updateHostSettings(collectHostSettings());
+  });
+  mpWeatherSelect?.addEventListener('change', () => {
+    if (!mp.isHost()) return;
+    const v = mpWeatherSelect.value;
+    if (v === 'dynamic') {
+      gameConfig.weatherMode = 'dynamic';
+      applyEnvironment(gameConfig.timeOfDay, resolveRegionWeather(lastNear));
+    } else {
+      gameConfig.weatherMode = 'manual';
+      applyEnvironment(gameConfig.timeOfDay, v);
+    }
+    mp.updateHostSettings(collectHostSettings());
+  });
+
   document.getElementById('mp-copy-link').addEventListener('click', async () => {
-    const link = mp.getInviteUrl();
+    const link = mp.getInviteUrl(track.mapId);
     try {
       await navigator.clipboard.writeText(link);
-      showToast(`Link room disalin: ${mp.getRoomCode()}`);
+      showToast(`Link room disalin: ${mp.getRoomCode()} (${getMapMeta(track.mapId).name})`);
     } catch {
       showToast(`Kode room: ${mp.getRoomCode()}`);
     }
@@ -1160,19 +1515,14 @@ function openOrbitPreview() {
   document.getElementById('mp-leave-btn').addEventListener('click', () => {
     mp.leaveRoom();
     clearRemotePeers();
+    mpFinishResults.clear();
     mpActiveRace = false;
   });
   mpStartBtn.addEventListener('click', () => {
     if (!mp.isHost()) return;
     const players = mp.getPlayers();
     const payload = {
-      settings: {
-        raceMode: gameConfig.raceMode,
-        difficulty: gameConfig.difficulty,
-        timeOfDay: gameConfig.timeOfDay,
-        weather: gameConfig.weather,
-        weatherMode: gameConfig.weatherMode,
-      },
+      settings: collectHostSettings(),
       fillAi: mpFillAiChk.checked,
       players,
     };
@@ -1181,51 +1531,72 @@ function openOrbitPreview() {
     beginRaceInternal({ isMultiplayer: true, mpPayload: payload });
   });
 
-  // Auto-open Mabar modal if URL has ?room=CODE invite link
+  // Auto-open Mabar modal if URL has ?room=CODE invite link (skip if auto-resuming after map switch)
   const inviteRoom = normalizeRoomCode(urlParams.get('room'));
-  if (inviteRoom.length >= 4) {
+  if (inviteRoom.length >= 4 && !sessionStorage.getItem('apexia_mp_resume')) {
     mpCodeInput.value = inviteRoom;
     setTimeout(() => { mpModal.classList.remove('hidden'); }, 350);
   }
 
   function getCombinedStandings() {
     const meta = getCarMeta(gameConfig.carId);
+    const myId = mpActiveRace ? mp.getMyId() : meta.id;
     const myName = mpActiveRace ? `${getMyPlayerName()}` : meta.name;
+    const myAuth = mpActiveRace ? mpFinishResults.get(myId) : null;
     const entries = [
       {
-        id: mpActiveRace ? mp.getMyId() : meta.id,
+        id: myId,
         name: myName,
         accent: meta.accent,
         isPlayer: true,
         progress: state.totalProgress,
-        finished: state.finished,
-        finishTime: state.finishTime,
+        finished: Boolean(state.finished || myAuth?.finished),
+        finishTime: myAuth?.finishTime || state.finishTime,
       },
     ];
     if (mpActiveRace) {
+      const seenIds = new Set(entries.map((e) => e.id));
       for (const rp of remotePeers.values()) {
+        const auth = mpFinishResults.get(rp.id);
+        seenIds.add(rp.id);
         entries.push({
           id: rp.id,
           name: rp.name,
           accent: rp.accent,
           isPlayer: false,
           isHuman: true,
-          progress: rp.totalProgress,
-          finished: rp.finished,
-          finishTime: rp.finishTime,
+          progress: Math.max(rp.totalProgress || 0, auth?.totalProgress || 0),
+          finished: Boolean(rp.finished || auth?.finished),
+          finishTime: auth?.finishTime || rp.finishTime || 0,
+        });
+      }
+      // Include any authoritative finished players even if they disconnected after crossing!
+      for (const auth of mpFinishResults.values()) {
+        if (seenIds.has(auth.id)) continue;
+        seenIds.add(auth.id);
+        entries.push({
+          id: auth.id,
+          name: auth.name,
+          accent: auth.accent,
+          isPlayer: false,
+          isHuman: true,
+          progress: auth.totalProgress || getFinishProgress(),
+          finished: true,
+          finishTime: auth.finishTime,
         });
       }
     }
     if (!mpActiveRace || mp.getFillAi()) {
       for (const r of aiCtrl.racers) {
+        const auth = mpActiveRace ? mpFinishResults.get(r.id) : null;
         entries.push({
           id: r.id,
           name: mpActiveRace ? `${r.name} [AI]` : r.name,
           accent: r.accent,
           isPlayer: false,
           progress: r.totalProgress,
-          finished: r.finished,
-          finishTime: r.finishTime,
+          finished: Boolean(r.finished || auth?.finished),
+          finishTime: auth?.finishTime || r.finishTime || 0,
         });
       }
     }
@@ -1243,13 +1614,19 @@ function openOrbitPreview() {
       mpStartBtn.click();
       return;
     }
+    if (mp.isActive() && mp.isGuest()) {
+      showToast('Menunggu Host memulai ulang balapan');
+      return;
+    }
     mpActiveRace = false;
+    mpFinishResults.clear();
     clearRemotePeers();
     beginRaceInternal({ isMultiplayer: false });
   }
 
   function beginRaceInternal({ isMultiplayer = false, mpPayload = null } = {}) {
   mpActiveRace = Boolean(isMultiplayer);
+  mpFinishResults.clear();
   sound.unlock();
   clearCountdown();
   menuOverlay.classList.add('hidden');
@@ -1370,12 +1747,7 @@ function resumeGame() {
   appPhase = 'racing';
 }
 
-function finishRace() {
-  if (state.finished) return;
-  state.finished = true;
-  state.finishTime = state.raceClock;
-  appPhase = 'finished';
-
+function renderFinishModal() {
   const standings = getCombinedStandings();
   const myRank = standings.findIndex((s) => s.isPlayer) + 1;
 
@@ -1407,6 +1779,42 @@ function finishRace() {
     div.innerHTML = `<span>#${idx + 1}</span><span class="ft-name"><span class="st-dot" style="background:${row.accent}"></span>${row.name}${row.isPlayer ? ' (Kamu)' : ''}</span><span>${gap}</span>`;
     tableEl.appendChild(div);
   });
+  return myRank;
+}
+
+function finishRace() {
+  if (state.finished) return;
+  state.finished = true;
+  state.finishTime = state.raceClock;
+  appPhase = 'finished';
+
+  if (mpActiveRace) {
+    const meta = getCarMeta(gameConfig.carId);
+    const finishPayload = {
+      id: mp.getMyId(),
+      name: getMyPlayerName(),
+      accent: meta.accent,
+      finishTime: state.finishTime,
+      topSpeedKmh: state.topSpeedKmh,
+      totalProgress: Math.max(state.totalProgress, getFinishProgress()),
+    };
+    recordFinishEntry(finishPayload);
+    // Reliable immediate broadcast (NOT throttled!) so every peer receives our exact finish!
+    mp.sendFinish(finishPayload);
+    mp.sendRaceState({
+      x: state.x, y: state.smoothY, z: state.z,
+      yaw: state.yaw, pitch: state.smoothPitch, roll: state.smoothRoll,
+      speed: state.speed, steer: state.steer,
+      braking: state.braking, nosActive: false,
+      totalProgress: finishPayload.totalProgress,
+      finished: true, finishTime: state.finishTime,
+    }, true);
+    if (mp.isHost()) {
+      mp.hostSendResults(buildAuthoritativeResultsList());
+    }
+  }
+
+  const myRank = renderFinishModal();
 
   finishModal.classList.remove('hidden');
   touchControlsEl.classList.add('hidden');
@@ -1433,18 +1841,30 @@ function setMode(next) {
     showToast('Orbit 3D — Gunung (Timur), Hutan (Tengah), Pantai (Barat)');
   } else {
     scene.fog = driveFog;
-    camera.near = 0.8;
+    camera.near = camMode === 'cockpit' ? 0.08 : 0.8;
     camera.updateProjectionMatrix();
     showToast('Drive Mode — WASD / Panah • SHIFT NOS');
   }
 }
 
 function setCameraMode(next) {
-  camMode = next;
+  camMode = ['chase', 'cockpit', 'hood', 'heli'].includes(next) ? next : 'chase';
   btnChase.classList.toggle('active', camMode === 'chase');
+  btnCockpit?.classList.toggle('active', camMode === 'cockpit');
   btnHood.classList.toggle('active', camMode === 'hood');
   btnHeli.classList.toggle('active', camMode === 'heli');
-  if (mode === 'orbit') setMode('drive');
+  if (playerCar && playerCar.setCockpitMode) {
+    playerCar.setCockpitMode(camMode === 'cockpit');
+  }
+  if (mode === 'orbit') {
+    setMode('drive');
+  } else {
+    camera.near = camMode === 'cockpit' ? 0.08 : 0.8;
+    camera.updateProjectionMatrix();
+  }
+  if (camMode === 'cockpit') {
+    showToast('Kamera Cockpit (Dalam Mobil) • C untuk ganti');
+  }
 }
 
 function teleportToSample(idx) {
@@ -1471,26 +1891,41 @@ function teleportToSample(idx) {
 document.querySelectorAll('#mode-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
+    if (mp.isActive() && mp.isGuest()) {
+      showToast('Hanya Host yang dapat mengubah mode balap');
+      return;
+    }
     gameConfig.raceMode = p.dataset.mode;
     saveSettings();
     document.querySelectorAll('#mode-pills .pill').forEach((x) => x.classList.toggle('active', x === p));
     updateMenuCarUI();
+    if (mp.isActive() && mp.isHost()) mp.updateHostSettings(collectHostSettings());
   });
 });
 
 document.querySelectorAll('#trans-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
+    if (mp.isActive() && mp.isGuest()) {
+      showToast('Hanya Host yang dapat mengubah transmisi');
+      return;
+    }
     applyTransmission(p.dataset.trans);
+    if (mp.isActive() && mp.isHost()) mp.updateHostSettings(collectHostSettings());
   });
 });
 
 document.querySelectorAll('#diff-pills .pill').forEach((p) => {
   p.addEventListener('click', () => {
     sound.unlock();
+    if (mp.isActive() && mp.isGuest()) {
+      showToast('Hanya Host yang dapat mengubah kesulitan AI');
+      return;
+    }
     gameConfig.difficulty = p.dataset.diff;
     saveSettings();
     document.querySelectorAll('#diff-pills .pill').forEach((x) => x.classList.toggle('active', x === p));
+    if (mp.isActive() && mp.isHost()) mp.updateHostSettings(collectHostSettings());
   });
 });
 
@@ -1511,13 +1946,7 @@ document.querySelectorAll('#time-pills .pill').forEach((p) => {
       applyEnvironment(val, gameConfig.weather);
     }
     if (mp.isActive() && mp.isHost()) {
-      mp.updateHostSettings({
-        raceMode: gameConfig.raceMode,
-        difficulty: gameConfig.difficulty,
-        timeOfDay: gameConfig.timeOfDay,
-        weather: gameConfig.weather,
-        weatherMode: gameConfig.weatherMode,
-      });
+      mp.updateHostSettings(collectHostSettings());
     }
   });
 });
@@ -1539,13 +1968,7 @@ document.querySelectorAll('#weather-pills .pill').forEach((p) => {
       applyEnvironment(gameConfig.timeOfDay, val);
     }
     if (mp.isActive() && mp.isHost()) {
-      mp.updateHostSettings({
-        raceMode: gameConfig.raceMode,
-        difficulty: gameConfig.difficulty,
-        timeOfDay: gameConfig.timeOfDay,
-        weather: gameConfig.weather,
-        weatherMode: gameConfig.weatherMode,
-      });
+      mp.updateHostSettings(collectHostSettings());
     }
   });
 });
@@ -1569,6 +1992,7 @@ pauseFullscreenBtn.addEventListener('click', toggleFullscreen);
 // HUD quick toggles
 btnOrbit.addEventListener('click', () => setMode(mode === 'orbit' ? 'drive' : 'orbit'));
 btnChase.addEventListener('click', () => setCameraMode('chase'));
+btnCockpit?.addEventListener('click', () => setCameraMode('cockpit'));
 btnHood.addEventListener('click', () => setCameraMode('hood'));
 btnHeli.addEventListener('click', () => setCameraMode('heli'));
 btnTime.addEventListener('click', () => {
@@ -1598,6 +2022,10 @@ btnWeather.addEventListener('click', () => {
   showToast(`Cuaca: ${WEATHER_LABELS[next]}`);
 });
 btnGearMode.addEventListener('click', () => {
+  if (mpActiveRace || (mp.isActive() && mp.isGuest())) {
+    showToast('Transmisi mengikuti setelan Host selama Mabar');
+    return;
+  }
   const next = gameConfig.transmission === 'manual' ? 'auto' : 'manual';
   applyTransmission(next);
   showToast(`Transmisi: ${next === 'manual' ? 'Manual (Q/E)' : 'Otomatis (Matic)'}`);
@@ -1689,7 +2117,7 @@ function stepDrive(dt) {
   // NOS / Turbo activation & recharge
   if (nosWant && state.nos > 1.5 && brake < 0.2) {
     state.nosActive = true;
-    state.nos = Math.max(0, state.nos - (26 / meta.nosMul) * dt);
+    state.nos = Math.max(0, state.nos - (22 / meta.nosMul) * dt);
   } else {
     state.nosActive = false;
     const baseRegen = 4.2 + (Math.abs(state.speed) > 25 ? 2.0 : 0);
@@ -1715,13 +2143,14 @@ function stepDrive(dt) {
     const gMin = state.gear === 1 ? 0 : GEAR_MAX_KMH[state.gear - 1] * 0.55;
     const gMax = state.gear === 7
       ? (state.nosActive ? meta.nosSpeedKmh : meta.maxSpeedKmh)
-      : GEAR_MAX_KMH[state.gear] * (state.nosActive ? 1.06 : 1.0);
+      : GEAR_MAX_KMH[state.gear] * (state.nosActive ? 1.12 : 1.0);
     const gMaxMs = gMax / 3.6;
     maxMs = Math.min(maxMs, gMaxMs);
 
     state.rpm = Math.max(0.18, Math.min(1.0, (curKmh - gMin * 0.6) / Math.max(25, gMax - gMin * 0.6)));
-    if (curKmh < gMin * 0.72) gearTorqueMul = 0.45;
+    if (curKmh < gMin * 0.72) gearTorqueMul = state.nosActive ? 0.96 : 0.45;
     else gearTorqueMul = 1.18 - (state.gear - 1) * 0.05;
+    if (state.nosActive) gearTorqueMul = Math.max(gearTorqueMul, 0.98);
 
     if (state.speed > gMaxMs) {
       state.speed -= Math.min(state.speed - gMaxMs, 18 * dt);
@@ -1747,10 +2176,12 @@ function stepDrive(dt) {
     state.slipYaw *= Math.max(0, 1 - 6.5 * dt);
   }
 
-  // Acceleration / Drag
+  // Acceleration / Drag — dedicated punchy NOS jet thrust across ALL speeds (low, mid, and high!)
   const sr = Math.abs(state.speed) / Math.max(10, maxMs);
-  const baseAccel = (state.nosActive ? 29.5 : 16.0) * meta.accelMul * gearTorqueMul;
-  const accel = baseAccel * Math.max(0.30, 1 - 0.62 * sr * sr);
+  const baseAccel = 15.0 * meta.accelMul * gearTorqueMul;
+  const engineAccel = baseAccel * Math.max(0.28, 1 - 0.64 * sr * sr);
+  const nosThrust = state.nosActive ? (22.5 * meta.nosMul * (0.85 + 0.30 * (1 - Math.min(1, sr)))) : 0;
+  const accel = engineAccel + nosThrust;
   if (effectiveThrottle > 0) {
     state.speed += accel * effectiveThrottle * dt;
   } else {
@@ -2083,6 +2514,7 @@ let lastNear = track.findNearest(state.x, state.z, 0);
 let standingsTick = 0;
 const carTargetPos = new THREE.Vector3();
 const carLookTarget = new THREE.Vector3();
+const _cockpitLook = new THREE.Vector3();
 
 function updateHUD(near) {
   const kmh = Math.round(Math.abs(state.speed) * 3.6);
@@ -2193,6 +2625,37 @@ function animate(now) {
           })));
         }
       }
+    }
+  } else if (appPhase === 'finished' && mpActiveRace && mp.isHost() && mp.getFillAi() && gameConfig.raceMode !== 'free') {
+    // Keep stepping & syncing AI after Host finishes so guests still see live AI racers!
+    state.raceClock += frameDt;
+    aiCtrl.step(frameDt, {
+      raceActive: true,
+      raceClock: state.raceClock,
+      difficulty: gameConfig.difficulty,
+      playerState: state,
+      playerTotalProgress: state.totalProgress,
+      finishProgress: getFinishProgress(),
+      time: elapsed,
+    });
+    mpAiSyncTick += 1;
+    if (mpAiSyncTick % 4 === 0) {
+      mp.hostSendAiSync(aiCtrl.racers.map((r) => ({
+        id: r.id, x: r.x, y: r.y, z: r.z, yaw: r.yaw, speed: r.speed,
+        braking: r.braking, nosActive: r.nosActive,
+        totalProgress: r.totalProgress, finished: r.finished, finishTime: r.finishTime,
+      })));
+    }
+    let anyAiFinished = false;
+    for (const r of aiCtrl.racers) {
+      if (r.finished && r.finishTime > 0 && !mpFinishResults.has(r.id)) {
+        recordFinishEntry({ id: r.id, name: `${r.name} [AI]`, accent: r.accent, finishTime: r.finishTime, totalProgress: r.totalProgress });
+        anyAiFinished = true;
+      }
+    }
+    if (anyAiFinished) {
+      mp.hostSendResults(buildAuthoritativeResultsList());
+      renderFinishModal();
     }
   } else if (appPhase === 'countdown') {
     aiCtrl.step(frameDt, {
@@ -2311,16 +2774,37 @@ function animate(now) {
     if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = false;
     if (playerCar && playerCar.roadLightPool) playerCar.roadLightPool.visible = false;
   } else if (mode !== 'orbit' && appPhase !== 'orbit_preview') {
-    if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = true));
+    const inCockpit = camMode === 'cockpit';
+    if (playerCar && playerCar.beams) playerCar.beams.forEach((b) => (b.visible = !inCockpit));
     if (playerCar && playerCar.headSpot) playerCar.headSpot.visible = true;
     if (playerCar && playerCar.roadLightPool) playerCar.roadLightPool.visible = true;
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
-    const shake = state.nosAmount * 0.08;
+    const shake = state.nosAmount * (inCockpit ? 0.025 : 0.08);
     const sx = (Math.random() - 0.5) * shake;
     const sy = (Math.random() - 0.5) * shake;
 
-    if (camMode === 'chase') {
+    if (inCockpit && playerCar) {
+      // Exact driver eye position inside Blender interior (`cockpit_cam` node!)
+      const isPortrait = window.innerHeight > window.innerWidth;
+      const eyeLocal = playerCar.cockpitOffset || new THREE.Vector3(0, 1.24, -0.11);
+      const isF1 = gameConfig.carId === 'apex_09';
+      carTargetPos.set(eyeLocal.x, eyeLocal.y + (isF1 ? 0.07 : 0), eyeLocal.z)
+        .applyEuler(playerCar.root.rotation).add(playerCar.root.position);
+      carTargetPos.x += sx;
+      carTargetPos.y += sy;
+      _cockpitLook.set(
+        eyeLocal.x - state.steer * 0.9,
+        eyeLocal.y + (isF1 ? -0.10 : -0.14),
+        eyeLocal.z + 24.0
+      );
+      carLookTarget.copy(_cockpitLook).applyEuler(playerCar.root.rotation).add(playerCar.root.position);
+      camera.fov = THREE.MathUtils.lerp(
+        camera.fov,
+        (isPortrait ? 84 : 66) + speedNorm * 10 + state.nosAmount * 8,
+        1 - Math.exp(-8 * frameDt)
+      );
+    } else if (camMode === 'chase') {
       const isPortrait = window.innerHeight > window.innerWidth;
       const dist = (isPortrait ? 13.0 : 10.2) + speedNorm * 2.2 + state.nosAmount * 1.4;
       const camH = (isPortrait ? 5.0 : 4.0) + speedNorm * 0.35 - (near.ty || 0) * 5.2;
@@ -2349,7 +2833,7 @@ function animate(now) {
       lastFov = camera.fov;
     }
 
-    const lerpRate = camMode === 'hood' ? 1 : (1 - Math.exp(-12 * frameDt));
+    const lerpRate = (camMode === 'hood' || camMode === 'cockpit') ? 1 : (1 - Math.exp(-12 * frameDt));
     smoothCamPos.lerp(carTargetPos, lerpRate);
     smoothLookAt.lerp(carLookTarget, lerpRate);
     camera.position.copy(smoothCamPos);
@@ -2409,6 +2893,10 @@ window.__CIRCUIT__ = {
     totalKm: Number(track.totalKm.toFixed(2)),
     mode,
     camMode,
+    cameraNear: camera.near,
+    hasCockpitOffset: Boolean(playerCar?.cockpitOffset),
+    hasSteerWheel: Boolean(playerCar?.steerWheel),
+    mpActiveRace,
   }),
   selectPlayerCar,
   startRace,
@@ -2447,6 +2935,45 @@ window.__CIRCUIT__ = {
     input.nos = false;
     input.brake = false;
   },
+  setDriveInputs: (opts = {}) => {
+    input.gas = Boolean(opts.gas);
+    input.nos = Boolean(opts.nos);
+    input.brake = Boolean(opts.brake);
+    input.left = Boolean(opts.left);
+    input.right = Boolean(opts.right);
+  },
+  testMpLobbyAndFinish: () => {
+    // Open MP modal in simulated Host lobby state to inspect layout & selectors
+    mpSetupView.classList.add('hidden');
+    mpLobbyView.classList.remove('hidden');
+    mpRoomCodeEl.textContent = 'APX92';
+    mpFillAiWrap.classList.remove('hidden');
+    mpStartBtn.classList.remove('hidden');
+    renderMpRoomSettingsUI({ role: 'host', settings: collectHostSettings() });
+    mpPlayersList.innerHTML = `<div class="mp-player-row me"><span class="st-dot" style="background:#94f514"></span><span>Hanif • Valkyrie-X</span><span class="mp-badge host">HOST</span></div><div class="mp-player-row"><span class="st-dot" style="background:#ff3040"></span><span>Budi • Rosso-Veloce</span><span class="mp-badge">P2</span></div>`;
+    mpModal.classList.remove('hidden');
+  },
+  testMpFinishOrder: () => {
+    // Simulate Player 1 finishing at 24.5s, local Player 2 finishing at 27.8s
+    mpActiveRace = true;
+    mpFinishResults.clear();
+    mpFinishResults.set('peer_p1', { id: 'peer_p1', name: 'Budi', accent: '#ff3040', finishTime: 24.5, totalProgress: getFinishProgress(), finished: true });
+    state.raceClock = 27.8;
+    state.totalProgress = getFinishProgress();
+    state.finished = false;
+    finishRace();
+    return {
+      title: document.getElementById('finish-title').textContent,
+      rows: Array.from(document.querySelectorAll('#finish-table .ft-row')).map((el) => el.textContent),
+    };
+  },
+  getCockpitDebug: () => ({
+    cockpitOffset: playerCar?.cockpitOffset?.toArray?.() || null,
+    steerWheel: Boolean(playerCar?.steerWheel),
+    carBoxMinY: playerCar ? Number(playerCar.root.position.y.toFixed(3)) : null,
+    camPos: camera.position.toArray().map((v) => Number(v.toFixed(3))),
+    camNear: camera.near,
+  }),
 };
 
 // Hydrate saved mode & difficulty pills so switching maps NEVER resets settings!

@@ -162,6 +162,10 @@ export function createMultiplayerManager(callbacks = {}) {
       callbacks.onRemoteState?.(payload);
       // Relay guest state to all other guests
       broadcastFromHost(payload, fromPeerId);
+    } else if (msg.type === 'player_finished') {
+      const payload = { ...msg, id: fromPeerId };
+      callbacks.onPlayerFinished?.(payload);
+      broadcastFromHost(payload, fromPeerId);
     }
   }
 
@@ -184,6 +188,8 @@ export function createMultiplayerManager(callbacks = {}) {
         players: getSortedPlayers(),
       });
       emitStatus(`Terhubung ke Room ${roomCode} (${players.size}/${MAX_PLAYERS} pemain)`, 'connected');
+    } else if (msg.type === 'map_switch') {
+      callbacks.onMapSwitch?.(msg);
     } else if (msg.type === 'room_full') {
       emitStatus('Room sudah penuh (maks 5 pemain).', 'error');
       destroyPeer();
@@ -192,6 +198,10 @@ export function createMultiplayerManager(callbacks = {}) {
       callbacks.onRaceStart?.(msg);
     } else if (msg.type === 'state') {
       if (msg.id && msg.id !== myId) callbacks.onRemoteState?.(msg);
+    } else if (msg.type === 'player_finished') {
+      if (msg.id && msg.id !== myId) callbacks.onPlayerFinished?.(msg);
+    } else if (msg.type === 'results_sync') {
+      callbacks.onResultsSync?.(msg.results || []);
     } else if (msg.type === 'ai_sync') {
       callbacks.onAiSync?.(msg.ai || []);
     } else if (msg.type === 'peer_left') {
@@ -424,6 +434,32 @@ export function createMultiplayerManager(callbacks = {}) {
     }
   }
 
+  function hostBroadcastMapSwitch(mapId, settings) {
+    if (role !== 'host') return;
+    if (settings) hostSettings = { ...settings, mapId };
+    broadcastFromHost({
+      type: 'map_switch',
+      roomCode,
+      mapId,
+      settings: hostSettings,
+    });
+  }
+
+  function sendFinish(finishPayload) {
+    if (role === 'offline') return;
+    const msg = { type: 'player_finished', id: myId, ...finishPayload };
+    if (role === 'host') {
+      broadcastFromHost(msg);
+    } else if (hostConn && hostConn.open) {
+      try { hostConn.send(msg); } catch {}
+    }
+  }
+
+  function hostSendResults(results) {
+    if (role !== 'host') return;
+    broadcastFromHost({ type: 'results_sync', results });
+  }
+
   function hostSendAiSync(aiStates) {
     if (role !== 'host') return;
     broadcastFromHost({ type: 'ai_sync', ai: aiStates });
@@ -437,7 +473,10 @@ export function createMultiplayerManager(callbacks = {}) {
     updateHostSettings,
     hostStartRace,
     hostReturnLobby,
+    hostBroadcastMapSwitch,
     sendRaceState,
+    sendFinish,
+    hostSendResults,
     hostSendAiSync,
     getRole: () => role,
     isActive: () => role !== 'offline',
@@ -446,12 +485,14 @@ export function createMultiplayerManager(callbacks = {}) {
     getRoomCode: () => roomCode,
     getMyId: () => myId,
     getFillAi: () => fillAi,
+    getHostSettings: () => hostSettings,
     getPlayers: () => getSortedPlayers(),
     getStatus: () => statusText,
-    getInviteUrl: () => {
+    getInviteUrl: (mapId = '') => {
       if (!roomCode) return '';
       const url = new URL(window.location.href);
       url.searchParams.set('room', roomCode);
+      if (mapId) url.searchParams.set('map', mapId);
       return url.toString();
     },
   };
