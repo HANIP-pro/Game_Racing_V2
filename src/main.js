@@ -402,22 +402,44 @@ function applyGraphics(preset) {
   worldBundle.setGraphics(g);
 }
 
-function toggleFullscreen() {
+const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia?.('(pointer: coarse)').matches;
+if (isTouchDevice) document.documentElement.classList.add('is-touch');
+
+async function toggleFullscreen() {
   try {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {
-        showToast('Browser tidak mengizinkan mode layar penuh');
-      });
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      const target = document.documentElement;
+      if (target.requestFullscreen) {
+        try {
+          await target.requestFullscreen({ navigationUI: 'hide' });
+        } catch {
+          await target.requestFullscreen();
+        }
+      } else if (target.webkitRequestFullscreen) {
+        target.webkitRequestFullscreen();
+      }
+      // Auto-rotate to landscape when entering fullscreen on mobile/touch devices!
+      if (isTouchDevice && screen.orientation?.lock) {
+        try {
+          await screen.orientation.lock('landscape');
+        } catch {
+          // iOS Safari / some browsers ignore orientation.lock silently
+        }
+      }
+      setTimeout(handleViewportResize, 120);
     } else {
-      document.exitFullscreen?.().catch(() => {});
+      try { screen.orientation?.unlock?.(); } catch {}
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      setTimeout(handleViewportResize, 120);
     }
   } catch {
-    showToast('Mode layar penuh tidak didukung');
+    showToast('Browser tidak mengizinkan mode layar penuh');
   }
 }
 
 function syncFullscreenLabels() {
-  const isFull = Boolean(document.fullscreenElement);
+  const isFull = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   const shortTxt = isFull ? '✕ Keluar' : '⛶ Full';
   const longTxt = isFull ? '✕ Keluar Layar Penuh' : '⛶ Layar Penuh';
   if (btnFullscreen) btnFullscreen.textContent = shortTxt;
@@ -846,27 +868,155 @@ window.addEventListener('keyup', (e) => {
   if (keyMap[e.code]) input[keyMap[e.code]] = false;
 });
 
-function bindTouchBtn(id, field) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  const set = (v, ev) => {
-    if (ev) ev.preventDefault();
-    sound.unlock();
-    input[field] = v;
-    el.classList.toggle('pressed', v);
-  };
-  el.addEventListener('pointerdown', (e) => set(true, e));
-  el.addEventListener('pointerup', (e) => set(false, e));
-  el.addEventListener('pointercancel', (e) => set(false, e));
-  el.addEventListener('pointerleave', () => set(false));
+// =============================================================================
+// True Native Multi-Touch Controller (3–5+ simultaneous fingers, zero link feel!)
+// Supports seamless thumb-slide steering (◀ ↔ ▶), generous forgiving hit-boxes,
+// and simultaneous GAS + REM/NOS + STEER + GEAR combos on Android & iOS.
+// =============================================================================
+const touchBtnEls = {
+  left: document.getElementById('touch-left'),
+  right: document.getElementById('touch-right'),
+  gas: document.getElementById('touch-gas'),
+  brake: document.getElementById('touch-brake'),
+  nos: document.getElementById('touch-nos'),
+};
+const activeTouchFields = { left: false, right: false, gas: false, brake: false, nos: false };
+const activePointerMap = new Map(); // pointerId -> field (desktop/fallback pointer events)
+const HIT_PAD_PX = 14;
+let lastShiftUpTouch = false;
+let lastShiftDownTouch = false;
+
+function hitTestBtn(el, x, y, pad = HIT_PAD_PX) {
+  if (!el || el.classList.contains('hidden')) return false;
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return false;
+  return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
 }
-bindTouchBtn('touch-left', 'left');
-bindTouchBtn('touch-right', 'right');
-bindTouchBtn('touch-gas', 'gas');
-bindTouchBtn('touch-brake', 'brake');
-bindTouchBtn('touch-nos', 'nos');
-touchGearUp.addEventListener('pointerdown', (e) => { e.preventDefault(); sound.unlock(); shiftGear(1); });
-touchGearDown.addEventListener('pointerdown', (e) => { e.preventDefault(); sound.unlock(); shiftGear(-1); });
+
+function applyTouchVisualAndInput(field, nextPressed) {
+  if (activeTouchFields[field] !== nextPressed) {
+    activeTouchFields[field] = nextPressed;
+    input[field] = nextPressed;
+    const el = touchBtnEls[field];
+    if (el) el.classList.toggle('pressed', nextPressed);
+    if (nextPressed && isTouchDevice) {
+      try { navigator.vibrate?.(8); } catch {}
+    }
+  }
+}
+
+function resetTouchInputs() {
+  activePointerMap.clear();
+  for (const f of Object.keys(activeTouchFields)) {
+    activeTouchFields[f] = false;
+    input[f] = false;
+    touchBtnEls[f]?.classList.remove('pressed');
+  }
+  touchGearUp?.classList.remove('pressed');
+  touchGearDown?.classList.remove('pressed');
+  lastShiftUpTouch = false;
+  lastShiftDownTouch = false;
+}
+
+function syncFromTouchList(touches) {
+  const next = { left: false, right: false, gas: false, brake: false, nos: false };
+  let gearUpHit = false;
+  let gearDownHit = false;
+
+  for (let i = 0; i < touches.length; i++) {
+    const t = touches[i];
+    const tx = t.clientX;
+    const ty = t.clientY;
+    // Check steering left/right (slide-friendly: pick closer if overlapping hit pad)
+    const hitL = hitTestBtn(touchBtnEls.left, tx, ty, HIT_PAD_PX);
+    const hitR = hitTestBtn(touchBtnEls.right, tx, ty, HIT_PAD_PX);
+    if (hitL && hitR) {
+      const rl = touchBtnEls.left.getBoundingClientRect();
+      const rr = touchBtnEls.right.getBoundingClientRect();
+      if (Math.abs(tx - (rl.left + rl.width * 0.5)) <= Math.abs(tx - (rr.left + rr.width * 0.5))) next.left = true;
+      else next.right = true;
+    } else if (hitL) next.left = true;
+    else if (hitR) next.right = true;
+
+    if (hitTestBtn(touchBtnEls.gas, tx, ty, HIT_PAD_PX)) next.gas = true;
+    if (hitTestBtn(touchBtnEls.brake, tx, ty, HIT_PAD_PX)) next.brake = true;
+    if (hitTestBtn(touchBtnEls.nos, tx, ty, HIT_PAD_PX + 2)) next.nos = true;
+    if (hitTestBtn(touchGearUp, tx, ty, 10)) gearUpHit = true;
+    if (hitTestBtn(touchGearDown, tx, ty, 10)) gearDownHit = true;
+  }
+
+  for (const f of Object.keys(next)) {
+    applyTouchVisualAndInput(f, next[f]);
+  }
+  touchGearUp?.classList.toggle('pressed', gearUpHit);
+  touchGearDown?.classList.toggle('pressed', gearDownHit);
+  if (gearUpHit && !lastShiftUpTouch) shiftGear(1);
+  if (gearDownHit && !lastShiftDownTouch) shiftGear(-1);
+  lastShiftUpTouch = gearUpHit;
+  lastShiftDownTouch = gearDownHit;
+}
+
+if (touchControlsEl) {
+  // Block context menus, text selection & drag popups completely (zero "web link" feel!)
+  ['contextmenu', 'selectstart', 'dragstart'].forEach((ev) => {
+    touchControlsEl.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  });
+
+  // Primary multi-touch engine: scans ALL simultaneous active touches on screen!
+  const onTouchUpdate = (e) => {
+    if (appPhase !== 'racing') {
+      resetTouchInputs();
+      return;
+    }
+    e.preventDefault();
+    sound.unlock();
+    syncFromTouchList(e.touches);
+  };
+  touchControlsEl.addEventListener('touchstart', onTouchUpdate, { passive: false });
+  touchControlsEl.addEventListener('touchmove', onTouchUpdate, { passive: false });
+  touchControlsEl.addEventListener('touchend', onTouchUpdate, { passive: false });
+  touchControlsEl.addEventListener('touchcancel', onTouchUpdate, { passive: false });
+
+  // Also capture touch releases if a finger slides outside #touch-controls bounds
+  window.addEventListener('touchend', (e) => {
+    if (Object.values(activeTouchFields).some(Boolean)) syncFromTouchList(e.touches);
+  }, { passive: true });
+  window.addEventListener('touchcancel', (e) => {
+    if (Object.values(activeTouchFields).some(Boolean)) syncFromTouchList(e.touches);
+  }, { passive: true });
+}
+
+// Mouse / Pointer fallback (desktop tests or stylus — skips real touch already handled above)
+function bindPointerFallback(el, field) {
+  if (!el) return;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return;
+    e.preventDefault();
+    sound.unlock();
+    activePointerMap.set(e.pointerId, field);
+    applyTouchVisualAndInput(field, true);
+  });
+  const release = (e) => {
+    if (e.pointerType === 'touch') return;
+    if (activePointerMap.get(e.pointerId) === field) {
+      activePointerMap.delete(e.pointerId);
+      const stillHeld = Array.from(activePointerMap.values()).includes(field);
+      applyTouchVisualAndInput(field, stillHeld);
+    }
+  };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('pointerleave', release);
+}
+Object.entries(touchBtnEls).forEach(([field, el]) => bindPointerFallback(el, field));
+touchGearUp?.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') return;
+  e.preventDefault(); sound.unlock(); shiftGear(1);
+});
+touchGearDown?.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') return;
+  e.preventDefault(); sound.unlock(); shiftGear(-1);
+});
 
 function readGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -953,6 +1103,7 @@ function placePlayerAtStart() {
 
 function showMainMenu() {
   clearCountdown();
+  resetTouchInputs();
   mpActiveRace = false;
   clearRemotePeers();
   appPhase = 'menu';
@@ -1736,6 +1887,7 @@ function openOrbitPreview() {
 function pauseGame() {
   if (appPhase === 'menu' || appPhase === 'finished') return;
   clearCountdown();
+  resetTouchInputs();
   appPhase = 'paused';
   pauseModal.classList.remove('hidden');
   draftPill.classList.remove('show');
@@ -1818,6 +1970,7 @@ function finishRace() {
 
   finishModal.classList.remove('hidden');
   touchControlsEl.classList.add('hidden');
+  resetTouchInputs();
   wrongWayEl.classList.add('hidden');
   sound.playFinish(myRank === 1);
 }
@@ -2859,12 +3012,18 @@ function animate(now) {
   requestAnimationFrame(animate);
 }
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+function handleViewportResize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / Math.max(1, h);
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  if (postfx) postfx.setSize(window.innerWidth, window.innerHeight);
-});
+  renderer.setSize(w, h);
+  if (postfx) postfx.setSize(w, h);
+}
+window.addEventListener('resize', handleViewportResize);
+window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', handleViewportResize);
+document.addEventListener('fullscreenchange', () => setTimeout(handleViewportResize, 120));
 
 // Debug / QA Hook
 window.__CIRCUIT__ = {
@@ -2897,6 +3056,7 @@ window.__CIRCUIT__ = {
     hasCockpitOffset: Boolean(playerCar?.cockpitOffset),
     hasSteerWheel: Boolean(playerCar?.steerWheel),
     mpActiveRace,
+    inputs: { ...input },
   }),
   selectPlayerCar,
   startRace,
